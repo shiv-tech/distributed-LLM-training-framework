@@ -24,6 +24,9 @@ playwright-report/
 *.nsys-rep
 *.ncu-rep
 *.trace.json
+oom-*.pickle
+oom-*.txt
+.backoff/
 *.nsys-rep.*
 *.qdstrm
 *.ncu-rep.*

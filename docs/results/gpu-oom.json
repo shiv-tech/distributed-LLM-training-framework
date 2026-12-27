@@ -1,0 +1,53 @@
+{
+  "test": "test_allocator_oom_restart",
+  "source_sha256": "df37ca960f719b477d30eb5f1f745fa261051cecae17263fe40c0ba4a90990c3",
+  "torch": "2.12.1+cu130",
+  "parameters": 2376832,
+  "precision": "fp32",
+  "global_batch": 16,
+  "context": 128,
+  "allocator_limit_mib": 256,
+  "allocation_failures": [
+    {
+      "attempt": 0,
+      "request_mib": 96.0,
+      "next_micro_batch": 8
+    },
+    {
+      "attempt": 1,
+      "request_mib": 48.0,
+      "next_micro_batch": 4
+    }
+  ],
+  "effective_micro_batch": 4,
+  "steps": [
+    {
+      "step": 1,
+      "restart_count": 2,
+      "updates": 1,
+      "loss": 9.44554328918457,
+      "skipped": false,
+      "valid_tokens": 2048,
+      "cursor": 16,
+      "peak_allocated": 134510080,
+      "peak_reserved": 180355072
+    },
+    {
+      "step": 2,
+      "restart_count": 2,
+      "updates": 2,
+      "loss": 9.419740676879883,
+      "skipped": false,
+      "valid_tokens": 2048,
+      "cursor": 32,
+      "peak_allocated": 153525248,
+      "peak_reserved": 186646528
+    }
+  ],
+  "outcome": {
+    "state": "completed",
+    "updates": 2,
+    "tokens": 4096
+  },
+  "verified_generations": 2
+}

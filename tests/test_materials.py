@@ -128,6 +128,25 @@ def test_recorded_device_pairs(backend, count):
                 assert 0 <= row["max_abs_error"] < 2e-4
 
 
+def test_allocation_recovery_record():
+    run = json.loads((REPORTS / "gpu-oom.json").read_bytes())
+    rows = run["steps"]
+    hints = run["allocation_failures"]
+    assert [e["next_micro_batch"] for e in hints] == [8, 4]
+    assert run["effective_micro_batch"] == hints[-1]["next_micro_batch"]
+    assert all(row["restart_count"] == len(hints) and not row["skipped"] for row in rows)
+    for i, row in enumerate(rows, 1):
+        assert row["step"] == row["updates"] == i
+        assert row["cursor"] == i * run["global_batch"]
+        assert row["valid_tokens"] == run["global_batch"] * run["context"]
+        assert (
+            0 < row["peak_allocated"] <= row["peak_reserved"] <= run["allocator_limit_mib"] * 2**20
+        )
+    assert run["outcome"] == {"state": "completed", "updates": 2, "tokens": 4096}
+    assert run["verified_generations"] == len(rows) == run["outcome"]["updates"]
+    assert sum(row["valid_tokens"] for row in rows) == run["outcome"]["tokens"]
+
+
 def test_device_validation_tables():
     doc = (ROOT / "docs/validation.md").read_text(encoding="utf-8")
     for mb in (1, 2, 4):

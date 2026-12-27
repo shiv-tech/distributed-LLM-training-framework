@@ -65,6 +65,10 @@ done
 
 Larger vocabularies, different attention backends, optimizer state sharding and activation checkpointing change the live set. The percentages above only characterize the displayed workloads. Plan with headroom and verify the intended configuration.
 
+#### CUDA allocation recovery
+
+The [capped worker test](../tests/test_cuda_backoff.py) trained a 2,376,832-parameter FP32 decoder with the worker's caching allocator limited to 256 MiB. A request for 96 MiB failed at microbatch 16 and a request for 48 MiB failed at microbatch 8. On restart two, microbatch 4 fit. The [recorded worker data](results/gpu-oom.json) shows two successful updates of 2,048 valid targets each, an unchanged global batch of 16, and two verified checkpoint generations. The failures occurred before the first publication. The [recovery tests](../tests/test_recovery.py) separately cover failure after a durable update. See [the reproduction command](recovery.md).
+
 #### Device trace
 
 The [three-step profile](results/gpu-profile.json) contains counts and interval statistics derived from a real PyTorch CUDA trace. On the same GPU, the FP16 configuration emitted 2,908 non-NCCL kernels, 40 copy events and three fills. It recorded no NCCL activity. The [trace guide](kernels.md#reading-a-profile) explains how to inspect another rank or reproduce a summary. Profiling included initialization work and added overhead. The trace is separate from the throughput measurements.

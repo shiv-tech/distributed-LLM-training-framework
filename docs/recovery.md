@@ -95,6 +95,12 @@ Keep TP, PP, virtual chunk count, sequence mode, sharding stage, optimizer kind,
 
 [OOM backoff](../src/titantrain/recovery.py) requires the torchrun run ID and a fresh process group. A worker records half its active microbatch, rounded down to at least one. On the next attempt a world minimum chooses the smallest available matching hint. Accumulation preserves the global batch. No smaller hint is possible at microbatch one. This cannot repair insufficient capacity for the persistent model, contexts, optimizer or host state.
 
+To exercise a real allocation failure on a Linux CUDA worker, use the opt-in test below. Reserve at least 1 GiB free on the first visible device. The child sets a 256 MiB limit on its own PyTorch caching allocator. Other processes and the system memory limit are unaffected. Driver allocations and the CUDA context are outside this budget. The test launches torchrun, expects a failed allocation, and checks the restart hints, token totals and both committed generations. The [recorded run](validation.md#cuda-allocation-recovery) needed two restarts. The exact number depends on the device and allocator.
+
+```bash
+TITANTRAIN_TEST_CUDA_OOM=1 pytest -q tests/test_cuda_backoff.py
+```
+
 Run the following POSIX checks in a disposable checkout. The exit-injection fixture deliberately terminates a child worker after a durable snapshot. The two-agent test uses loopback and independent agents.
 
 ```bash
