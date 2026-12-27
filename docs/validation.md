@@ -278,7 +278,19 @@ TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py
 TITANTRAIN_TEST_RCLONE="$(command -v rclone)" pytest -q tests/test_storage.py
 ```
 
-The torchrun agent tests require a POSIX system, local ports and working subprocess launch. Use the Python 3.12 and PyTorch 2.9.1 environment for live resize. To exercise all optional integrations, install `.[monitor]` and set `TITANTRAIN_TEST_POSTGRES` to a dedicated test database URL. Keep credentials outside configuration files. The [CI workflow](../.github/workflows/ci.yml) describes the separate compiler, C++, service and browser jobs. The [manual GPU workflow](../.github/workflows/gpu.yml) expects a provisioned runner with CUDA PyTorch, its matching Triton package, a CUDA toolkit, a supported host compiler and GoogleTest development files.
+The [CI workflow](../.github/workflows/ci.yml) runs the restart, two-agent resize and eight-worker comparison on both supported CPU pairs. The agent tests need a POSIX system, local ports and subprocess launch. To reproduce the distributed test step on Linux, run the following from the repository root.
+
+```bash
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GLOO_SOCKET_IFNAME=lo \
+  TITANTRAIN_TEST_8=1 TITANTRAIN_TEST_SPAWN=1 \
+  pytest --require-all-selected -vv -o faulthandler_timeout=120 -m distributed
+```
+
+`TITANTRAIN_TEST_SPAWN=1` starts a fresh interpreter per test worker. Linux CPU tests can share imported libraries through a fork server when this flag is unset. A stalled worker prints thread stacks and exits after twice its collective timeout or 180 seconds, whichever is greater. The CI step has a separate 12-minute limit covering process startup and shutdown.
+
+With `--require-all-selected`, a skip during collection or execution fails an otherwise successful test run. CPU jobs run the local checks, including mock storage and the read-only API. The `launcher` tests exercise real torchrun agents in dedicated steps. The `services` tests run with monitoring SDKs, a disposable PostgreSQL database and a checksum-verified rclone server on loopback. To run them locally, install `.[monitor,server,storage]` and set `TITANTRAIN_TEST_POSTGRES` and `TITANTRAIN_TEST_RCLONE`. Keep credentials outside configuration files.
+
+The interpreter and code generation tests use separate Triton processes. For unsupported target formats, the offline suite checks that the precision policy rejects the request or selects a safe storage type. Those checks model device capabilities and provide no GPU timing or execution evidence. The [manual GPU workflow](../.github/workflows/gpu.yml) expects a provisioned runner with CUDA PyTorch, its matching Triton package, a CUDA toolkit, a supported host compiler and GoogleTest development files.
 
 For a release, use `python -m build` from a clean Git checkout. Run `python scripts/verify_package.py` to compare source distribution paths and bytes to the checkout, inspect the command line entry point and license, check the installed Python module set and verify the checksums in the wheel's RECORD.
 

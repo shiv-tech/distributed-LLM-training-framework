@@ -16,6 +16,7 @@ SERVER = os.environ.get("TITANTRAIN_TEST_RCLONE")
 
 
 @pytest.mark.integration
+@pytest.mark.services
 @pytest.mark.skipif(not SERVER, reason="set TITANTRAIN_TEST_RCLONE to a local rclone executable")
 def test_s3_wire_roundtrip(tmp_path, monkeypatch):
     boto3 = pytest.importorskip("boto3")

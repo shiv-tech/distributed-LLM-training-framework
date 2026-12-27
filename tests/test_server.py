@@ -103,6 +103,7 @@ def test_read_only(tmp_path, monkeypatch):
 
 
 @pytest.mark.integration
+@pytest.mark.services
 @pytest.mark.skipif(
     not os.getenv("TITANTRAIN_TEST_POSTGRES"), reason="set a disposable test PostgreSQL DSN"
 )

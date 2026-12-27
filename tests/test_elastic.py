@@ -76,6 +76,7 @@ def test_elastic_trajectory(tmp_path, monkeypatch):
 
 
 @pytest.mark.integration
+@pytest.mark.launcher
 @pytest.mark.skipif(
     os.getenv("TITANTRAIN_TEST_RESTART") != "1", reason="opt-in real torchrun failure"
 )

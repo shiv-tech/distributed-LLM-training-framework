@@ -11,6 +11,8 @@ import uuid
 
 import pytest
 
+pytestmark = pytest.mark.launcher
+
 
 def _agent_env():
     with socket.socket() as sock:

@@ -41,6 +41,8 @@ markers = [
     "interpreter: CPU arithmetic checks using the optional Triton interpreter",
     "codegen: offline Triton PTX and cubin generation for a chosen SM",
     "integration: requires optional services or packages",
+    "services: needs a provisioned service, monitoring SDK or local object server",
+    "launcher: runs torchrun agents and workers in independent processes",
 ]
 
 [tool.ruff]

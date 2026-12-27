@@ -63,6 +63,7 @@ def test_json_repair_and_nonfinite(tmp_path):
 
 
 @pytest.mark.integration
+@pytest.mark.services
 def test_tensorboard(tmp_path):
     pytest.importorskip("tensorboard")
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
@@ -77,6 +78,7 @@ def test_tensorboard(tmp_path):
 
 
 @pytest.mark.integration
+@pytest.mark.services
 def test_prometheus(tmp_path):
     pytest.importorskip("prometheus_client")
     with socket.socket() as sock:
@@ -92,6 +94,7 @@ def test_prometheus(tmp_path):
 
 
 @pytest.mark.integration
+@pytest.mark.services
 def test_otlp(tmp_path, monkeypatch):
     pytest.importorskip("opentelemetry.exporter.otlp.proto.http.trace_exporter")
     from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
@@ -127,6 +130,7 @@ def test_otlp(tmp_path, monkeypatch):
 
 
 @pytest.mark.integration
+@pytest.mark.services
 def test_mlflow(tmp_path, monkeypatch):
     monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
     monkeypatch.setenv("MLFLOW_ENABLE_ASYNC_LOGGING", "false")

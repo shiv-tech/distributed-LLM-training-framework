@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  PYTEST_ADDOPTS: --require-all-selected
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
@@ -42,16 +44,18 @@ jobs:
           mypy src/titantrain
           python -m build
           python scripts/verify_package.py
-      - name: CPU, storage and service contracts
-        run: pytest -q -m 'not distributed and not cuda'
+      - name: CPU, storage and local API contracts
+        run: pytest -q -m 'not (distributed or cuda or interpreter or codegen or services or launcher)'
       - name: Multi-process equivalence and failures
-        run: pytest -q -m distributed
+        timeout-minutes: 12
+        env:
+          GLOO_SOCKET_IFNAME: lo
+          TITANTRAIN_TEST_SPAWN: "1"
+        run: pytest -vv --durations=10 -o faulthandler_timeout=120 -m distributed
       - name: Recover from an abrupt worker exit
-        if: matrix.python == '3.12'
-        run: TITANTRAIN_TEST_RESTART=1 pytest -q tests/test_elastic.py -k supervisor
+        run: TITANTRAIN_TEST_RESTART=1 pytest -vv tests/test_elastic.py::test_supervisor_after_worker_exit
       - name: Verify fixed membership and live elastic scale-up and scale-down
-        if: matrix.python == '3.12'
-        run: TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py
+        run: TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -vv tests/test_agents.py
       - name: Verify torchrun launch and consolidation
         run: |
           bash scripts/launch.sh configs/gloo.toml
@@ -59,7 +63,6 @@ jobs:
           titantrain export runs/gloo/checkpoints runs/gloo/weights.pt
           titantrain generate runs/gloo/weights.pt "A" --tokens 3
       - name: Compare eight-way training against dense weights and AdamW moments
-        if: matrix.python == '3.12'
         run: |
           titantrain train -c configs/hybrid-cpu.toml --set parallel.dp=1 --set parallel.tp=1 \
             --set parallel.pp=1 --set parallel.sequence=false --set parallel.zero=0 \
@@ -91,11 +94,20 @@ jobs:
       - name: Install CPU runtime and optional sinks
         run: |
           pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install -e '.[dev,server,monitor]'
-      - name: Exercise local sinks and PostgreSQL registry
+          pip install -e '.[dev,server,monitor,storage]'
+      - name: Prepare the loopback S3 server
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            https://github.com/rclone/rclone/releases/download/v1.70.3/rclone-v1.70.3-linux-amd64.zip -o rclone.zip
+          echo "7d69057e69385f6514a9684c7eaa424d972096b130284bb34dd967c4ed4f9dad  rclone.zip" | sha256sum -c -
+          unzip -qj rclone.zip rclone-v1.70.3-linux-amd64/rclone
+          chmod +x rclone
+      - name: Exercise local sinks, PostgreSQL and S3 recovery
         env:
           TITANTRAIN_TEST_POSTGRES: postgresql://titantrain:ci-only@127.0.0.1:${{ job.services.registry.ports['5432'] }}/titantrain
-        run: pytest -q tests/test_monitor.py tests/test_server.py
+          TITANTRAIN_TEST_RCLONE: ${{ runner.temp }}/rclone
+        run: pytest -vv tests/test_monitor.py tests/test_server.py tests/test_storage.py
   triton:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

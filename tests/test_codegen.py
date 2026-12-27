@@ -1,8 +1,10 @@
 """Ahead-of-time NVIDIA code generation. No GPU, numerical comparison or timing is implied."""
 
 import os
+from contextlib import contextmanager
 
 import pytest
+import torch
 
 sm = int(os.environ.get("TITANTRAIN_COMPILE_SM", "0"))
 pytestmark = [
@@ -28,10 +30,30 @@ def compile_cuda(fn, types, *constants, stages=1):
     return module.asm["ptx"]
 
 
-@pytest.mark.skipif(sm < 90, reason="FP8 research target requires SM90 or later")
-@pytest.mark.parametrize("lhs", ["fp8e4nv", "fp8e5"])
-def test_fp8_projection_codegen(lhs):
-    from titantrain.kernels.fp8 import STAGES, TILE
+@contextmanager
+def target_device():
+    """Model dispatch for this target. Restore device queries before running Triton."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(torch.version, "cuda", "offline")
+        patch.setattr(torch.cuda, "is_available", lambda: True)
+        patch.setattr(torch.cuda, "get_device_capability", lambda device: divmod(sm, 10))
+        yield torch.device("cuda", 0)
+
+
+@pytest.mark.parametrize("lhs", ["fp8e4nv", "fp8e5"] if sm >= 90 else ["reject-fp8"])
+def test_fp8_projection_target(lhs):
+    from titantrain.kernels.fp8 import STAGES, TILE, available
+    from titantrain.optim.precision import precision_dtype
+
+    with target_device() as device:
+        if sm < 90:
+            assert not available(device)
+            with pytest.raises(ValueError, match="SM90"):
+                precision_dtype("fp8", device)
+            return
+        assert available(device)
+        assert precision_dtype("fp8", device) == torch.bfloat16
+
     from titantrain.kernels.triton_ops import _mm
 
     ptx = compile_cuda(_mm, f"*{lhs} *fp8e4nv *fp32 " + "i32 " * 7, TILE, TILE, TILE, stages=STAGES)
@@ -81,13 +103,22 @@ def test_misc_codegen():
         compile_cuda(_rotate, "*fp16 *fp32 *fp32 *fp16 i32 i32", reverse, 256)
 
 
-@pytest.mark.parametrize("dtype", ["fp32", "fp16", "bf16"])
-def test_dot_codegen(dtype):
+@pytest.mark.parametrize("dtype", ["fp32", "fp16", "bf16" if sm >= 80 else "reject-bf16"])
+def test_dot_target(dtype):
+    from titantrain.runtime import storage_dtype
+
+    with target_device() as device:
+        if dtype == "reject-bf16":
+            with pytest.raises(ValueError, match="unsupported dtype bf16"):
+                storage_dtype("bf16", device, strict=True)
+            assert storage_dtype("bf16", device) == torch.float32
+            return
+        expected = {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16}
+        assert storage_dtype(dtype, device, strict=True) == expected[dtype]
+
     from titantrain.kernels.tiled import _forward, _grad_kv, _grad_q
     from titantrain.kernels.triton_ops import _mm
 
-    if dtype == "bf16" and sm < 80:
-        pytest.skip("native BF16 requires a suitable target")
     pointer = f"*{dtype} "
     compile_cuda(_mm, pointer * 3 + "i32 " * 7, 32, 32, 32)
     for causal, window, tile, width in ((True, 13, 32, 64), (False, 0, 16, 128)):
