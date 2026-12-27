@@ -48,14 +48,50 @@ jobs:
       - name: Recover from an abrupt worker exit
         if: matrix.python == '3.12'
         run: TITANTRAIN_TEST_RESTART=1 pytest -q tests/test_elastic.py -k supervisor
-      - name: Verify two independent rendezvous agents
+      - name: Verify fixed membership and live elastic scale-up
         if: matrix.python == '3.12'
-        run: TITANTRAIN_TEST_AGENTS=1 pytest -q tests/test_agents.py
+        run: TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py
       - name: Verify torchrun launch and consolidation
         run: |
           bash scripts/launch.sh configs/gloo.toml
+          titantrain verify runs/gloo/checkpoints --all
           titantrain export runs/gloo/checkpoints runs/gloo/weights.pt
           titantrain generate runs/gloo/weights.pt "A" --tokens 3
+  integrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      registry:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: titantrain
+          POSTGRES_PASSWORD: ci-only
+        ports: [5432/tcp]
+        options: >-
+          --health-cmd "pg_isready -U titantrain"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      OMP_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install CPU runtime, optional sinks and offline GPU compiler
+        run: |
+          pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -e '.[dev,server,monitor]' triton==3.7.1
+      - name: Exercise local sinks and PostgreSQL registry
+        env:
+          TITANTRAIN_TEST_POSTGRES: postgresql://titantrain:ci-only@127.0.0.1:${{ job.services.registry.ports[5432] }}/titantrain
+        run: pytest -q tests/test_monitor.py tests/test_server.py
+      - name: Check arithmetic in the Triton interpreter
+        run: TRITON_INTERPRET=1 pytest -q tests/test_interpreter.py
+      - name: Compile for Turing and Ampere without running device code
+        run: |
+          TITANTRAIN_COMPILE_SM=75 pytest -q tests/test_codegen.py
+          TITANTRAIN_COMPILE_SM=80 pytest -q tests/test_codegen.py
   native:
     runs-on: ubuntu-24.04
     steps:
