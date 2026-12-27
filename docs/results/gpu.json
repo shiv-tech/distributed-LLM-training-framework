@@ -1,0 +1,104 @@
+{
+  "type": "validation",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "step": 5,
+      "updates": 5,
+      "loss": 7.5177741050720215,
+      "tokens": 1280,
+      "valid_tokens": 256,
+      "cursor": 10,
+      "lr": 0.0003,
+      "grad_norm": 2.3721312630193068,
+      "loss_scale": 1024.0,
+      "skipped": false,
+      "payload_bytes": 0,
+      "peak_allocated": 44915200,
+      "estimated_peak": 28919808,
+      "memory_error_bytes": -15995392,
+      "memory_error_fraction": -0.35612425192362496,
+      "validation_loss": 7.643861770629883,
+      "perplexity": 2087.7908380348417,
+      "rank": 0
+    },
+    {
+      "step": 10,
+      "updates": 10,
+      "loss": 7.569241523742676,
+      "tokens": 2560,
+      "valid_tokens": 256,
+      "cursor": 20,
+      "lr": 0.000225,
+      "grad_norm": 1.9233567231127915,
+      "loss_scale": 1024.0,
+      "skipped": false,
+      "payload_bytes": 0,
+      "peak_allocated": 44915200,
+      "estimated_peak": 28919808,
+      "memory_error_bytes": -15995392,
+      "memory_error_fraction": -0.35612425192362496,
+      "validation_loss": 7.611666202545166,
+      "perplexity": 2021.6437609797742,
+      "rank": 0
+    },
+    {
+      "step": 15,
+      "updates": 15,
+      "loss": 7.4659504890441895,
+      "tokens": 3840,
+      "valid_tokens": 256,
+      "cursor": 30,
+      "lr": 7.500000000000002e-05,
+      "grad_norm": 2.787791660959956,
+      "loss_scale": 1024.0,
+      "skipped": false,
+      "payload_bytes": 0,
+      "peak_allocated": 44915200,
+      "estimated_peak": 28919808,
+      "memory_error_bytes": -15995392,
+      "memory_error_fraction": -0.35612425192362496,
+      "validation_loss": 7.589847564697266,
+      "perplexity": 1978.011971910125,
+      "rank": 0
+    },
+    {
+      "step": 20,
+      "updates": 20,
+      "loss": 7.436976909637451,
+      "tokens": 5120,
+      "valid_tokens": 256,
+      "cursor": 40,
+      "lr": 0.0,
+      "grad_norm": 2.8208862133014865,
+      "loss_scale": 1024.0,
+      "skipped": false,
+      "payload_bytes": 0,
+      "peak_allocated": 44915200,
+      "estimated_peak": 28919808,
+      "memory_error_bytes": -15995392,
+      "memory_error_fraction": -0.35612425192362496,
+      "validation_loss": 7.583244323730469,
+      "perplexity": 1964.9937108843299,
+      "rank": 0
+    }
+  ]
+}

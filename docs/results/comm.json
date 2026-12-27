@@ -1,0 +1,41 @@
+{
+  "type": "measured",
+  "world_size": 2,
+  "local_size": 2,
+  "bytes": 1048604,
+  "warmup": 3,
+  "repeats": 6,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.9.1+cpu",
+    "cuda_runtime": null,
+    "nccl": null
+  },
+  "samples": [
+    {
+      "algorithm": "gloo",
+      "slowest_rank_median_ms": 4.468104362487793,
+      "algorithm_GB_s": 0.23468655047621773,
+      "all_reduce_bus_GB_s": 0.23468655047621773
+    },
+    {
+      "algorithm": "ring",
+      "slowest_rank_median_ms": 10.25377368927002,
+      "algorithm_GB_s": 0.10226517882848374,
+      "all_reduce_bus_GB_s": 0.10226517882848374
+    },
+    {
+      "algorithm": "tree",
+      "slowest_rank_median_ms": 10.510507583618164,
+      "algorithm_GB_s": 0.09976720835389245,
+      "all_reduce_bus_GB_s": 0.09976720835389245
+    },
+    {
+      "algorithm": "hierarchical",
+      "slowest_rank_median_ms": 7.767272472381592,
+      "algorithm_GB_s": 0.13500286023550276,
+      "all_reduce_bus_GB_s": 0.13500286023550276
+    }
+  ]
+}

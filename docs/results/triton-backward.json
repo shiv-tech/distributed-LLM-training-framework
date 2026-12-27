@@ -1,0 +1,1015 @@
+{
+  "type": "measured",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "device": "cuda:0",
+  "dtype": "torch.float32",
+  "warmup": 5,
+  "repeats": 20,
+  "backward": true,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "operation": "add",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.749581,
+      "min_ms": 0.56809,
+      "p95_ms": 1.292869
+    },
+    {
+      "operation": "add",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.8429319999999998,
+      "min_ms": 1.289497,
+      "p95_ms": 3.3234
+    },
+    {
+      "operation": "mul",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.1761475,
+      "min_ms": 0.779412,
+      "p95_ms": 2.459114
+    },
+    {
+      "operation": "mul",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.2268280000000003,
+      "min_ms": 1.5840809999999999,
+      "p95_ms": 4.888084999999999
+    },
+    {
+      "operation": "sum",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.02286,
+      "min_ms": 0.653242,
+      "p95_ms": 3.501251
+    },
+    {
+      "operation": "sum",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.7605019999999998,
+      "min_ms": 1.216391,
+      "p95_ms": 6.818293
+    },
+    {
+      "operation": "transpose",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.7700419999999999,
+      "min_ms": 0.47009199999999995,
+      "p95_ms": 2.529983
+    },
+    {
+      "operation": "transpose",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.1797294999999997,
+      "min_ms": 1.714489,
+      "p95_ms": 7.115482
+    },
+    {
+      "operation": "matmul",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 1.9395149999999999,
+      "min_ms": 1.611132,
+      "p95_ms": 5.422352999999999
+    },
+    {
+      "operation": "matmul",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 1.809742,
+      "min_ms": 1.407999,
+      "p95_ms": 5.922393
+    },
+    {
+      "operation": "bmm",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          3,
+          37,
+          58
+        ],
+        [
+          3,
+          58,
+          40
+        ]
+      ],
+      "median_ms": 1.42417,
+      "min_ms": 0.973664,
+      "p95_ms": 2.0543109999999998
+    },
+    {
+      "operation": "bmm",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          3,
+          37,
+          58
+        ],
+        [
+          3,
+          58,
+          40
+        ]
+      ],
+      "median_ms": 1.8088505,
+      "min_ms": 1.070484,
+      "p95_ms": 8.081370999999999
+    },
+    {
+      "operation": "relu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.1509989999999999,
+      "min_ms": 0.9116949999999999,
+      "p95_ms": 6.543079
+    },
+    {
+      "operation": "relu",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.3259855,
+      "min_ms": 1.90947,
+      "p95_ms": 9.693754
+    },
+    {
+      "operation": "gelu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.99866,
+      "min_ms": 0.721054,
+      "p95_ms": 3.159634
+    },
+    {
+      "operation": "gelu",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 1.1920928955078125e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.8931274999999999,
+      "min_ms": 1.4180009999999998,
+      "p95_ms": 6.281827
+    },
+    {
+      "operation": "silu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.0385715,
+      "min_ms": 0.708325,
+      "p95_ms": 7.350028999999999
+    },
+    {
+      "operation": "silu",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 2.384185791015625e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.7873264999999998,
+      "min_ms": 1.280355,
+      "p95_ms": 7.403135
+    },
+    {
+      "operation": "swiglu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.8857439999999999,
+      "min_ms": 0.989455,
+      "p95_ms": 6.114496
+    },
+    {
+      "operation": "swiglu",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 4.76837158203125e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 3.032483,
+      "min_ms": 1.1527429999999999,
+      "p95_ms": 8.140911
+    },
+    {
+      "operation": "softmax",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.6221569999999998,
+      "min_ms": 0.911059,
+      "p95_ms": 25.693109
+    },
+    {
+      "operation": "softmax",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 2.6123746721395946e-08,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.8433495,
+      "min_ms": 1.2095669999999998,
+      "p95_ms": 5.7116869999999995
+    },
+    {
+      "operation": "log_softmax",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.5350005,
+      "min_ms": 0.8380879999999999,
+      "p95_ms": 8.774476
+    },
+    {
+      "operation": "log_softmax",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 1.9073486328125e-06,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.4900715,
+      "min_ms": 1.465968,
+      "p95_ms": 7.808642
+    },
+    {
+      "operation": "layer_norm",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 2.5983799999999997,
+      "min_ms": 1.403738,
+      "p95_ms": 7.48632
+    },
+    {
+      "operation": "layer_norm",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 2.86102294921875e-06,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 2.127941,
+      "min_ms": 1.303102,
+      "p95_ms": 5.066441
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 3.3678774999999996,
+      "min_ms": 2.522755,
+      "p95_ms": 6.022195
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 1.9073486328125e-06,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 1.8904455,
+      "min_ms": 1.674048,
+      "p95_ms": 4.128368
+    },
+    {
+      "operation": "dropout",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.243868,
+      "min_ms": 0.800106,
+      "p95_ms": 2.3376159999999997
+    },
+    {
+      "operation": "dropout",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.546284,
+      "min_ms": 1.118425,
+      "p95_ms": 8.875812999999999
+    },
+    {
+      "operation": "embedding",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          3,
+          7
+        ]
+      ],
+      "median_ms": 1.1763279999999998,
+      "min_ms": 0.685144,
+      "p95_ms": 5.236549
+    },
+    {
+      "operation": "embedding",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          3,
+          7
+        ]
+      ],
+      "median_ms": 2.899171,
+      "min_ms": 1.6825459999999999,
+      "p95_ms": 9.002677
+    },
+    {
+      "operation": "cross_entropy",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37
+        ]
+      ],
+      "median_ms": 1.752193,
+      "min_ms": 0.977352,
+      "p95_ms": 2.879871
+    },
+    {
+      "operation": "cross_entropy",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 2.9802322387695312e-08,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37
+        ]
+      ],
+      "median_ms": 3.7766219999999997,
+      "min_ms": 2.199052,
+      "p95_ms": 9.638142
+    },
+    {
+      "operation": "causal_mask",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.4887955,
+      "min_ms": 1.4593479999999999,
+      "p95_ms": 5.416935
+    },
+    {
+      "operation": "causal_mask",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.668469,
+      "min_ms": 1.182413,
+      "p95_ms": 4.322584
+    },
+    {
+      "operation": "rope",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          37,
+          29
+        ],
+        [
+          37,
+          29
+        ]
+      ],
+      "median_ms": 4.5893575,
+      "min_ms": 3.041861,
+      "p95_ms": 10.872707
+    },
+    {
+      "operation": "rope",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 1.9073486328125e-06,
+      "shapes": [
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          37,
+          29
+        ],
+        [
+          37,
+          29
+        ]
+      ],
+      "median_ms": 3.8185785,
+      "min_ms": 2.1112249999999997,
+      "p95_ms": 8.197849
+    },
+    {
+      "operation": "attention",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 4.205646,
+      "min_ms": 3.352036,
+      "p95_ms": 9.240275
+    },
+    {
+      "operation": "attention",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 3.5762786865234375e-07,
+      "shapes": [
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.843954,
+      "min_ms": 1.839415,
+      "p95_ms": 5.5306239999999995
+    },
+    {
+      "operation": "mha",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          2,
+          3,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 4.615693,
+      "min_ms": 2.495415,
+      "p95_ms": 8.135135
+    },
+    {
+      "operation": "mha",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 7.152557373046875e-07,
+      "shapes": [
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          2,
+          3,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.723137,
+      "min_ms": 1.494775,
+      "p95_ms": 6.102958
+    },
+    {
+      "operation": "gqa",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          4,
+          37,
+          58
+        ],
+        [
+          2,
+          2,
+          37,
+          58
+        ],
+        [
+          2,
+          2,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 5.425484,
+      "min_ms": 3.5120959999999997,
+      "p95_ms": 16.029332999999998
+    },
+    {
+      "operation": "gqa",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 2.86102294921875e-06,
+      "shapes": [
+        [
+          2,
+          4,
+          37,
+          58
+        ],
+        [
+          2,
+          2,
+          37,
+          58
+        ],
+        [
+          2,
+          2,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.9729465,
+      "min_ms": 1.085323,
+      "p95_ms": 3.1941629999999996
+    },
+    {
+      "operation": "tiled_attention",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          4,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 4.729165999999999,
+      "min_ms": 2.220142,
+      "p95_ms": 8.277814
+    },
+    {
+      "operation": "tiled_attention",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 1.430511474609375e-06,
+      "shapes": [
+        [
+          2,
+          4,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.643932,
+      "min_ms": 1.2407519999999999,
+      "p95_ms": 2.04221
+    },
+    {
+      "operation": "residual_rms",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 2.0305649999999997,
+      "min_ms": 1.206486,
+      "p95_ms": 3.063973
+    },
+    {
+      "operation": "residual_rms",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 1.9073486328125e-06,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 1.730044,
+      "min_ms": 1.009268,
+      "p95_ms": 3.592993
+    },
+    {
+      "operation": "bias_gelu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 1.1788979999999998,
+      "min_ms": 0.861753,
+      "p95_ms": 1.908412
+    },
+    {
+      "operation": "bias_gelu",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 3.814697265625e-06,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 2.030583,
+      "min_ms": 1.458453,
+      "p95_ms": 2.660058
+    }
+  ]
+}

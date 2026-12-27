@@ -1,0 +1,107 @@
+# Checkpoints, failure recovery and elastic workers
+
+[Home](../README.md) · [Architecture](architecture.md) · [Experiments](experiments.md) · [Deployment](operations.md)
+
+## Save, inspect and resume
+
+Give the job its own output directory and, for object storage, its own prefix. All participants in a job must use the same checkpoint policy and access the same committed generations. Keep a separate copy of your resolved configuration and tokenizer.
+
+At launch, rank zero takes a nonblocking advisory lock on `.titantrain.lock` for the life of the training job. The file may remain after exit. Its presence alone does not indicate an active job. A fresh launch refuses existing run metadata, metrics or published generations. Use `--resume` for recovery or choose a new output directory. The lock requires filesystem support and protects jobs sharing that directory. It cannot coordinate different local directories that target one S3 prefix.
+
+```bash
+titantrain train -c configs/debug.toml --set train.device=cpu --set train.steps=4 \
+  --set run.output=runs/recovery --set run.checkpoint_every=2
+titantrain verify runs/recovery/checkpoints --all
+titantrain train -c configs/debug.toml --set train.device=cpu --set train.steps=6 \
+  --set run.output=runs/recovery --set run.checkpoint_every=2 --resume
+titantrain export runs/recovery/checkpoints runs/recovery/weights.pt
+```
+
+`train.steps` is the total number of attempted training steps. Increasing it changes the remaining decay horizon. To replay the original experiment after interruption, keep the original horizon and other training settings. `--resume` or `run.resume=true` starts at the latest compatible committed generation. With no committed generations, it starts from initialization. If generations exist but none are readable and compatible on all ranks, the process raises `CheckpointError`. A data or model identity mismatch also stops the run.
+
+`verify` checks the latest published generation by default. `--all` checks every retained manifest and reports the newest valid tag among them. An empty set or any invalid selected generation yields exit code 1. The check reads JSON and hashes the encoded shards without loading a model. It detects corrupted bytes and missing files. It cannot authenticate who created an artifact or certify the model's semantics. Only load weights and checkpoints from trusted sources.
+
+### Settings
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `run.output` | `runs/debug` | Parent for metrics, diagnostics and the `checkpoints` subtree |
+| `run.checkpoint_every` | 0 | Positive interval writes periodically and on the final step or early stop. An orderly interruption requests a snapshot even at interval zero |
+| `run.asynchronous` | true | Copy a stable CPU snapshot first. Serialize, flush, checksum and upload on a background thread |
+| `run.keep` | 3 | Number of retained published generations. Values below one are rejected |
+| `run.s3` | empty | Optional dedicated `s3://bucket/prefix`. Remote manifests become authoritative |
+| `run.oom_backoff` | false | Write and consume smaller microbatch hints across torchrun attempts |
+| `parallel.elastic` | false | Derive DP from the current world, subject to TP and PP divisibility |
+| `parallel.timeout_s` | 180 | Process-group timeout and supervised bootstrap deadline in seconds. Set above the longest expected group construction, checkpoint or collective delay |
+
+Under multi-process torchrun, [the bootstrap watchdog](../src/titantrain/parallel/watchdog.py) bounds TitanTrain-owned process group initialization, including subgroup creation and channel setup. If a native call stalls past the deadline, it writes a traceback to standard error and exits the worker. The supervisor can then replace the group within its restart budget. The timer is canceled when initialization returns or raises. It uses Python's process-wide traceback timer. Set `TITANTRAIN_BOOTSTRAP_WATCHDOG=0` if your host application manages that timer. It is inactive for standalone single-worker runs and externally initialized groups. Subsequent training collectives use the backend timeout.
+
+## Publication protocol
+
+[Checkpoints](../src/titantrain/checkpoint.py) allows one in-flight generation. Its API is collective for `save`, `finish` and `restore`. Call these methods in the same order on every worker. `verify` is an offline observer. Only the training thread calls collectives.
+
+1. The workers finish the preceding write and agree on the step. Rank zero broadcasts a generation timestamp. The tag includes the zero-padded step and timestamp, allowing a retry of the same step.
+2. Every rank copies its state to owned CPU tensors before the next update. Identical tensor views, such as tied input and output weights, share a single copy. Host RAM must accommodate this copy in addition to the loaded model, offloaded state and input pipeline.
+3. Each rank serializes `rank-NNNNNN.pt` into a unique temporary file on the destination filesystem. It flushes and fsyncs, replaces the destination, syncs the containing directory on POSIX, hashes the file and optionally uploads it. Transient operations use up to three attempts with bounded backoff.
+4. The trainer includes local writer readiness in the next step-boundary stop vote. When no writer is busy, or before another save or orderly exit, `finish` gathers status, length and SHA-256 from every worker. Any failed shard prevents publication.
+5. Rank zero writes `manifest.json` last. With S3, the remote manifest is written before a local cache manifest. With shared storage, rank zero requires all rank files to be visible before committing. All workers agree on publication success before proceeding.
+6. Retention runs after publication. Rank zero counts checksum-verified generations before removing older ones. On S3 it uses the service's full-object SHA-256 when available and streams the object otherwise. Multipart uploads and stores without full-object checksums can incur extra reads. A corrupt generation does not displace a known-good one. With asynchronous saving, cleanup runs on the writer thread ahead of the next local write. Deletion removes the old manifest first. Failed cleanup leaves the new generation committed. Remove abandoned files only after confirming no writer is using that generation.
+
+The version-one manifest names the generation, previous parallel layout and ordered rank metadata. Snapshots preserve local state dictionaries, TP partition axes, pre-sharding shapes, optimizer slots and step clock, scheduler configuration, loss scaler, run configuration, input identity, progress, cursor and Python, NumPy, PyTorch and local CUDA random streams. The data cursor counts real global samples, excluding prefetched and padded rows. Metrics are appended independently. Replayed steps can appear twice in raw JSONL. The console displays the latest record per step.
+
+## Storage choices
+
+For a single node, local disk is sufficient. For shared storage, use the same mounted directory on every host and verify atomic rename, durability and read-after-write behavior with your own storage driver. Prefer a single writer group per prefix. A filesystem lock is not held across independent jobs.
+
+For S3-compatible storage, install `pip install -e '.[storage]'`. Configure the SDK through its normal environment or workload identity. Use `AWS_ENDPOINT_URL_S3` when your SDK and object service support an alternate endpoint. Grant the job list, read, write, multipart transfer and retention permissions for its dedicated prefix. Keep credentials out of TOML files, logs and URLs.
+
+```bash
+titantrain train -c configs/debug.toml --resume --set run.output=runs/remote \
+  --set run.s3=s3://my-training-bucket/experiment-42 --set run.checkpoint_every=2
+titantrain verify runs/remote/checkpoints --s3 s3://my-training-bucket/experiment-42 --all
+titantrain export runs/remote/checkpoints runs/remote/weights.pt --s3 s3://my-training-bucket/experiment-42
+```
+
+Remote verification streams every selected object, even when there is a warm local cache. Plan for bandwidth and request charges. During restore a cached shard is reused only after its size and digest match the remote manifest. Missing or corrupt cached files are downloaded to temporary paths and verified. S3 mirroring covers checkpoints. Mount a shared run directory to aggregate metrics, local OOM hints, diagnostics and control files across hosts.
+
+## Elastic membership
+
+Launch one torchrun agent per host. Use the same rendezvous endpoint and unique job ID everywhere. The [launcher](../scripts/launch.sh) sets `--resume` and defaults to two worker group restarts. For a two-to-four-host elastic job with two local devices per host, run the following on each participating host.
+
+```bash
+NNODES=2:4 NPROC_PER_NODE=2 RDZV_ENDPOINT=trainer-0:29400 RDZV_ID=trial-42 \
+  MAX_RESTARTS=4 bash scripts/launch.sh configs/elastic.toml \
+  --set run.output=/mnt/shared/titantrain/trial-42 --set train.device=cuda
+```
+
+The supervisor restarts the group after a membership change. New ranks derive `dp = WORLD_SIZE / (tp × pp)`. Each possible world size must be divisible by `tp × pp`. Keep `train.global_batch` positive. For example, 16 samples on four DP workers gives four rows per worker. With six DP workers, four receive three rows and two receive two, plus an ignored row to keep execution aligned.
+
+The [agent wrapper](../scripts/torchrun.sh) and local job manager default `TORCH_DISABLE_SHARE_RDZV_TCP_STORE=1`. Set this in the parent shell when invoking torchrun directly with restarts. It requests a fresh worker bootstrap store each round. With PyTorch 2.9.1 we observed a joining agent waiting for `MASTER_ADDR` during scale-up and an intermittent stall during Gloo group recreation after a crash. The separate bootstrap exchange also requires the worker nodes to reach the elected worker master on its negotiated port. Keep the configured rendezvous endpoint reachable for the lifetime of the allocation. A lost rendezvous host can require a full job resubmission.
+
+The new worker maps its TP and PP coordinates to the previous mesh. With the same DP degree it restores the corresponding logical rank, even when placement changed. On resize it reads the old owners for that slice, concatenates their elements in logical order, discards padding and takes the new portion. Stage 0 replicates the selected state, stages 1 and 2 redistribute moments, and stage 3 redistributes both model and moments. This implementation trades host memory and restore I/O for simplicity. Size the host for all old DP shards of one TP/PP coordinate during conversion.
+
+Keep TP, PP, virtual chunk count, sequence mode, sharding stage, optimizer kind, base model, seed, mode, precision, effective batch, data configuration and adapter shape compatible. For a different layout or objective use a portable `export` and start a new optimizer. During a resize the data cursor and optimizer clock persist. Dropout streams are deliberately reseeded by the new coordinates and step. Changed reductions and microbatch boundaries can change rounding. A resized run is not a bitwise replay.
+
+## Failure drills
+
+| Event | Worker behavior | Operator action |
+| --- | --- | --- |
+| SIGINT, SIGTERM or `.stop` | At a safe step boundary workers vote, save and exit with status `interrupted` | Allow enough grace time. For a manual restart, clear your old stop request. The managed launcher clears it on resume |
+| Worker loss or collective timeout | Let the process fail. The launcher replaces the group | Inspect rank logs and restart budget. Do not reuse a failed communicator |
+| Temporary write failure | Retry the shard, then fail publication if any rank cannot write | Fix storage or quota. Restart from the last complete manifest |
+| Bad hash, missing shard or broken manifest | All ranks reject the candidate if any rank cannot restore it, then try an older generation | Run `verify --all`, preserve evidence and replace damaged storage |
+| GPU allocation failure | Best effort memory report in `oom-<pid>.txt` and CUDA snapshot in `oom-<pid>.pickle`. Exit the damaged process | Inspect live tensors, reserved memory, other users, context length and stage estimates |
+| Exhausted restart budget | torchrun returns a nonzero exit status | Resolve the failing dependency before resubmitting with the same output and `--resume` |
+
+[OOM backoff](../src/titantrain/recovery.py) requires the torchrun run ID and a fresh process group. A worker records half its active microbatch, rounded down to at least one. On the next attempt a world minimum chooses the smallest available matching hint. Accumulation preserves the global batch. No smaller hint is possible at microbatch one. This cannot repair insufficient capacity for the persistent model, contexts, optimizer or host state.
+
+Run the following POSIX checks in a disposable checkout. The exit-injection fixture deliberately terminates a child worker after a durable snapshot. The two-agent test uses loopback and independent agents.
+
+```bash
+pytest -q tests/test_checkpoint.py tests/test_recovery.py tests/test_elastic.py -k 'not supervisor'
+TITANTRAIN_TEST_RESTART=1 pytest -q tests/test_elastic.py -k supervisor
+TITANTRAIN_TEST_AGENTS=1 pytest -q tests/test_agents.py
+TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py -k join_live
+```
+
+The live scale-up starts one torchrun agent, pauses at the second update, then starts another agent with the same rendezvous ID. Both workers must resume with step three of a stage-3 run. The test checks retained manifests, cursor continuity and agreement of the final consolidated weights with an uninterrupted single-worker reference.

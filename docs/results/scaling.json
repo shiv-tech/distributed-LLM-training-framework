@@ -1,0 +1,32 @@
+{
+  "type": "measured_comparison",
+  "workload_sha256": "cdbc25128a8aae10390d02b63ce7041fb591089072b84e8dfcded963c4364156",
+  "global_batch": 7,
+  "valid_tokens": 1344,
+  "samples": [
+    {
+      "world_size": 1,
+      "dp": 1,
+      "tp": 1,
+      "pp": 1,
+      "zero": 0,
+      "micro_batch": 2,
+      "tokens_per_second": 811.7958728965461,
+      "throughput_ratio": 1.0,
+      "relative_efficiency": 1.0,
+      "max_loss_difference": 0.0
+    },
+    {
+      "world_size": 2,
+      "dp": 2,
+      "tp": 1,
+      "pp": 1,
+      "zero": 0,
+      "micro_batch": 2,
+      "tokens_per_second": 785.8288301641874,
+      "throughput_ratio": 0.9680128421450254,
+      "relative_efficiency": 0.4840064210725127,
+      "max_loss_difference": 9.5367431640625e-07
+    }
+  ]
+}

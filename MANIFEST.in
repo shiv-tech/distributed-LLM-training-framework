@@ -1,0 +1,15 @@
+include LICENSE README.md CONTRIBUTING.md SECURITY.md CMakeLists.txt compose.yaml .dockerignore .gitattributes .gitignore .github/actionlint.yaml
+recursive-include configs *.toml
+recursive-include scripts *.sh *.py
+recursive-include examples *.py *.txt *.jsonl
+recursive-include native *.hpp *.cpp *.cu
+recursive-include tests *.py
+recursive-include docs *.md *.png *.json *.csv
+include deploy/Dockerfile deploy/terraform/.terraform.lock.hcl
+recursive-include deploy *.sbatch *.tf *.yaml *.yml *.json
+include web/package.json web/package-lock.json web/tsconfig.json web/index.html web/*.ts
+recursive-include web/public *.svg
+recursive-include web/src *.ts *.tsx *.css
+recursive-include web/tests *.ts *.py
+recursive-include .github/workflows *.yml
+prune deploy/terraform/.terraform

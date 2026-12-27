@@ -1,0 +1,46 @@
+{
+  "type": "measured",
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.9.1+cpu",
+    "cuda_runtime": null,
+    "nccl": null
+  },
+  "samples": [
+    {
+      "precision": "fp32",
+      "losses": [
+        7.649678707122803,
+        7.631017684936523,
+        7.58772087097168,
+        7.557002067565918,
+        7.432215690612793,
+        7.491327285766602
+      ],
+      "overflows": 0,
+      "peak_allocated": null,
+      "tokens_per_second": 824.1392139951109,
+      "weight_rmse_vs_fp32": 0.0
+    },
+    {
+      "precision": "fp16",
+      "skipped": "requires CUDA"
+    },
+    {
+      "precision": "bf16",
+      "losses": [
+        7.649715423583984,
+        7.630973815917969,
+        7.587751388549805,
+        7.556981086730957,
+        7.432206630706787,
+        7.491330623626709
+      ],
+      "overflows": 0,
+      "peak_allocated": null,
+      "tokens_per_second": 487.2026300404673,
+      "weight_rmse_vs_fp32": 1.3255454177851789e-05
+    }
+  ]
+}

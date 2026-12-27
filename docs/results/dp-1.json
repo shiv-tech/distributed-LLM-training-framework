@@ -1,0 +1,106 @@
+{
+  "type": "measured",
+  "suite": "training",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "device": "cpu",
+  "workload_sha256": "cdbc25128a8aae10390d02b63ce7041fb591089072b84e8dfcded963c4364156",
+  "parameters": 1066112,
+  "global_batch": 7,
+  "micro_batch": 2,
+  "precision": "fp32",
+  "seed": 42,
+  "world_size": 1,
+  "dp": 1,
+  "tp": 1,
+  "pp": 1,
+  "sequence": false,
+  "zero": 0,
+  "schedule": "1f1b",
+  "warmup": 3,
+  "repeats": 6,
+  "warmup_overflows": 0,
+  "overflows": 0,
+  "valid_tokens": 1344,
+  "wall_seconds": 1.6555886089990963,
+  "tokens_per_second": 811.7958728965461,
+  "step_tokens_per_second": 816.7886060420927,
+  "median_step_ms": 149.0637985007197,
+  "p95_step_ms": 575.7431100009853,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.9.1+cpu",
+    "cuda_runtime": null,
+    "nccl": null
+  },
+  "samples": [
+    {
+      "step": 4,
+      "updates": 4,
+      "valid_tokens": 224,
+      "loss": 7.6067938804626465,
+      "step_seconds": 0.13582041600056982,
+      "skipped": false
+    },
+    {
+      "step": 5,
+      "updates": 5,
+      "valid_tokens": 224,
+      "loss": 7.530369281768799,
+      "step_seconds": 0.15835491500001808,
+      "skipped": false
+    },
+    {
+      "step": 6,
+      "updates": 6,
+      "valid_tokens": 224,
+      "loss": 7.645323276519775,
+      "step_seconds": 0.13977268200142134,
+      "skipped": false
+    },
+    {
+      "step": 7,
+      "updates": 7,
+      "valid_tokens": 224,
+      "loss": 7.52960205078125,
+      "step_seconds": 0.1229599110010895,
+      "skipped": false
+    },
+    {
+      "step": 8,
+      "updates": 8,
+      "valid_tokens": 224,
+      "loss": 7.6028242111206055,
+      "step_seconds": 0.512817561000702,
+      "skipped": false
+    },
+    {
+      "step": 9,
+      "updates": 9,
+      "valid_tokens": 224,
+      "loss": 7.599082946777344,
+      "step_seconds": 0.5757431100009853,
+      "skipped": false
+    }
+  ],
+  "ranks": [
+    {
+      "rank": 0,
+      "dp": 0,
+      "tp": 0,
+      "pp": 0,
+      "wall_seconds": 1.6555886089990963,
+      "input_seconds": 0.006672526998954709,
+      "payload_bytes": 0,
+      "pp_peak_buffers": 1,
+      "pp_wait_fraction": 0.0,
+      "pp_stream_wait_fraction": null,
+      "estimated_peak": 20891648,
+      "peak_allocated": null,
+      "peak_reserved": null,
+      "memory_error_bytes": null,
+      "memory_error_fraction": null
+    }
+  ]
+}

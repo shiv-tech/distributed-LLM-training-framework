@@ -1,0 +1,485 @@
+{
+  "type": "measured",
+  "device": "cpu",
+  "dtype": "torch.float32",
+  "warmup": 3,
+  "repeats": 10,
+  "backward": true,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.9.1+cpu",
+    "cuda_runtime": null,
+    "nccl": null
+  },
+  "samples": [
+    {
+      "operation": "add",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.06848499999999999,
+      "min_ms": 0.052149999999999995,
+      "p95_ms": 0.12094099999999999
+    },
+    {
+      "operation": "mul",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.102335,
+      "min_ms": 0.09170199999999999,
+      "p95_ms": 0.669588
+    },
+    {
+      "operation": "sum",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.044747499999999996,
+      "min_ms": 0.038388,
+      "p95_ms": 0.09096
+    },
+    {
+      "operation": "transpose",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.0304465,
+      "min_ms": 0.02733,
+      "p95_ms": 0.071613
+    },
+    {
+      "operation": "matmul",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 0.08660599999999999,
+      "min_ms": 0.057593,
+      "p95_ms": 0.656578
+    },
+    {
+      "operation": "bmm",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          3,
+          37,
+          58
+        ],
+        [
+          3,
+          58,
+          40
+        ]
+      ],
+      "median_ms": 0.24932749999999998,
+      "min_ms": 0.121096,
+      "p95_ms": 1.270348
+    },
+    {
+      "operation": "relu",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.0240815,
+      "min_ms": 0.021977,
+      "p95_ms": 0.026511
+    },
+    {
+      "operation": "gelu",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.070658,
+      "min_ms": 0.057689,
+      "p95_ms": 0.144014
+    },
+    {
+      "operation": "silu",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.026803999999999998,
+      "min_ms": 0.024451,
+      "p95_ms": 0.051088999999999996
+    },
+    {
+      "operation": "swiglu",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.03457299999999999,
+      "min_ms": 0.031017,
+      "p95_ms": 0.048998
+    },
+    {
+      "operation": "softmax",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.0321585,
+      "min_ms": 0.029304,
+      "p95_ms": 0.083984
+    },
+    {
+      "operation": "log_softmax",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.0398415,
+      "min_ms": 0.031094,
+      "p95_ms": 0.44697
+    },
+    {
+      "operation": "layer_norm",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.058037,
+      "min_ms": 0.042258,
+      "p95_ms": 0.09464399999999999
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.19928449999999998,
+      "min_ms": 0.11749599999999999,
+      "p95_ms": 1.077841
+    },
+    {
+      "operation": "dropout",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.040884,
+      "min_ms": 0.038833,
+      "p95_ms": 0.317469
+    },
+    {
+      "operation": "embedding",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          3,
+          7
+        ]
+      ],
+      "median_ms": 0.028618499999999998,
+      "min_ms": 0.026699,
+      "p95_ms": 0.032135
+    },
+    {
+      "operation": "cross_entropy",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37
+        ]
+      ],
+      "median_ms": 0.055862999999999996,
+      "min_ms": 0.043372999999999995,
+      "p95_ms": 0.146592
+    },
+    {
+      "operation": "causal_mask",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.076075,
+      "min_ms": 0.045936,
+      "p95_ms": 0.417856
+    },
+    {
+      "operation": "rope",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          37,
+          29
+        ],
+        [
+          37,
+          29
+        ]
+      ],
+      "median_ms": 0.33124299999999995,
+      "min_ms": 0.21365499999999998,
+      "p95_ms": 0.8403879999999999
+    },
+    {
+      "operation": "attention",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.47215699999999994,
+      "min_ms": 0.27807699999999996,
+      "p95_ms": 0.968607
+    },
+    {
+      "operation": "mha",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          2,
+          3,
+          37,
+          58
+        ],
+        [
+          2,
+          3,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.9837929999999999,
+      "min_ms": 0.447905,
+      "p95_ms": 4.507708
+    },
+    {
+      "operation": "gqa",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          4,
+          37,
+          58
+        ],
+        [
+          2,
+          2,
+          37,
+          58
+        ],
+        [
+          2,
+          2,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.404855,
+      "min_ms": 1.546989,
+      "p95_ms": 5.355555
+    },
+    {
+      "operation": "tiled_attention",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          2,
+          4,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ],
+        [
+          2,
+          1,
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.8641189999999996,
+      "min_ms": 1.100952,
+      "p95_ms": 11.312859999999999
+    },
+    {
+      "operation": "residual_rms",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.106179,
+      "min_ms": 0.098051,
+      "p95_ms": 0.21415199999999998
+    },
+    {
+      "operation": "bias_gelu",
+      "backend": "torch",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.149401,
+      "min_ms": 0.092649,
+      "p95_ms": 0.228375
+    }
+  ]
+}

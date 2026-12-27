@@ -1,0 +1,67 @@
+{
+  "type": "measured",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "device": "cuda:0",
+  "dtype": "torch.float32",
+  "warmup": 5,
+  "repeats": 20,
+  "backward": false,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "operation": "matmul",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 0.570802,
+      "min_ms": 0.460713,
+      "p95_ms": 1.998845
+    },
+    {
+      "operation": "matmul",
+      "backend": "cublaslt",
+      "execution": "eager",
+      "max_abs_error": 5.7220458984375e-06,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 0.47662499999999997,
+      "min_ms": 0.190266,
+      "p95_ms": 0.846123
+    }
+  ]
+}

@@ -1,0 +1,341 @@
+{
+  "type": "measured",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "device": "cuda:0",
+  "dtype": "torch.float32",
+  "warmup": 5,
+  "repeats": 20,
+  "backward": false,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "operation": "add",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.0796985,
+      "min_ms": 0.050786,
+      "p95_ms": 0.391189
+    },
+    {
+      "operation": "add",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 2.2032249999999998,
+      "min_ms": 0.9565199999999999,
+      "p95_ms": 4.23139
+    },
+    {
+      "operation": "bmm",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          3,
+          37,
+          58
+        ],
+        [
+          3,
+          58,
+          40
+        ]
+      ],
+      "median_ms": 0.560664,
+      "min_ms": 0.513811,
+      "p95_ms": 0.568251
+    },
+    {
+      "operation": "bmm",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          3,
+          37,
+          58
+        ],
+        [
+          3,
+          58,
+          40
+        ]
+      ],
+      "median_ms": 1.8717765,
+      "min_ms": 0.946564,
+      "p95_ms": 7.927262
+    },
+    {
+      "operation": "matmul",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 0.582116,
+      "min_ms": 0.55172,
+      "p95_ms": 2.606462
+    },
+    {
+      "operation": "matmul",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58,
+          40
+        ]
+      ],
+      "median_ms": 1.345745,
+      "min_ms": 0.93157,
+      "p95_ms": 1.8952939999999998
+    },
+    {
+      "operation": "mul",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.5560685,
+      "min_ms": 0.43101999999999996,
+      "p95_ms": 0.893246
+    },
+    {
+      "operation": "mul",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 1.3706139999999998,
+      "min_ms": 0.547972,
+      "p95_ms": 2.223694
+    },
+    {
+      "operation": "relu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.593366,
+      "min_ms": 0.508308,
+      "p95_ms": 1.134735
+    },
+    {
+      "operation": "relu",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.970054,
+      "min_ms": 0.546059,
+      "p95_ms": 2.444973
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 1.0577929999999998,
+      "min_ms": 0.528258,
+      "p95_ms": 3.397928
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 4.76837158203125e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.5575895,
+      "min_ms": 0.497562,
+      "p95_ms": 1.635224
+    },
+    {
+      "operation": "silu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.5543775,
+      "min_ms": 0.49574999999999997,
+      "p95_ms": 0.6501779999999999
+    },
+    {
+      "operation": "silu",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 2.384185791015625e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.9791779999999999,
+      "min_ms": 0.552932,
+      "p95_ms": 1.579547
+    },
+    {
+      "operation": "sum",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.19533699999999998,
+      "min_ms": 0.059946,
+      "p95_ms": 0.383648
+    },
+    {
+      "operation": "sum",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.504974,
+      "min_ms": 0.112596,
+      "p95_ms": 1.3217079999999999
+    },
+    {
+      "operation": "transpose",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.11442749999999999,
+      "min_ms": 0.071529,
+      "p95_ms": 0.34315
+    },
+    {
+      "operation": "transpose",
+      "backend": "native",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.8745399999999999,
+      "min_ms": 0.29579099999999997,
+      "p95_ms": 1.50351
+    }
+  ]
+}

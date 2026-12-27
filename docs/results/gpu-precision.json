@@ -1,0 +1,58 @@
+{
+  "type": "measured",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "precision": "fp32",
+      "losses": [
+        7.6496782302856445,
+        7.631018161773682,
+        7.5877203941345215,
+        7.557002067565918,
+        7.432215690612793,
+        7.491327285766602
+      ],
+      "overflows": 0,
+      "peak_allocated": 51893248,
+      "tokens_per_second": 1154.772212282538,
+      "weight_rmse_vs_fp32": 0.0
+    },
+    {
+      "precision": "fp16",
+      "losses": [
+        7.649670600891113,
+        7.63101863861084,
+        7.587724685668945,
+        7.557002544403076,
+        7.432212829589844,
+        7.491325378417969
+      ],
+      "overflows": 0,
+      "peak_allocated": 50287616,
+      "tokens_per_second": 1286.4290988006883,
+      "weight_rmse_vs_fp32": 3.7305912883311976e-06
+    },
+    {
+      "precision": "bf16",
+      "skipped": "native BF16 unavailable"
+    }
+  ]
+}

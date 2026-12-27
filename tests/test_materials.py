@@ -1,0 +1,211 @@
+"""Publication and traceability contracts independent of available accelerators."""
+
+import csv
+import json
+import re
+import runpy
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from titantrain import provenance
+from titantrain.config import PRESETS, preset
+from titantrain.kernels.reference import OPS
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORTS = ROOT / "docs" / "results"
+
+
+def test_package_provenance(tmp_path, monkeypatch):
+    # A wheel's working directory can be another project's repository.
+    monkeypatch.delenv("TITANTRAIN_REVISION", raising=False)
+    source = tmp_path / "src" / "titantrain"
+    source.mkdir(parents=True)
+    caller = tmp_path / "unrelated"
+    (caller / ".git").mkdir(parents=True)
+    monkeypatch.chdir(caller)
+    monkeypatch.setattr(provenance, "PACKAGE", source)
+    assert provenance.source_digest() is None
+    assert provenance.revision() is None
+    package = source / "__init__.py"
+    package.write_bytes(b"x = 1\r\n")
+    initial = provenance.source_digest()
+    assert initial and len(initial) == 64
+    package.write_bytes(b"x = 1\n")
+    assert provenance.source_digest() == initial
+    package.write_bytes(b"x = 2\n")
+    assert provenance.source_digest() != initial
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setenv("GIT_DIR", str(caller / ".git"))
+
+    def fake_git(command, **options):
+        assert command[:3] == ["git", "-C", str(tmp_path)]
+        assert "GIT_DIR" not in options["env"]
+        return "1" * 40 + "\n"
+
+    monkeypatch.setattr(subprocess, "check_output", fake_git)
+    assert provenance.revision() == "1" * 40
+    monkeypatch.setattr(provenance, "PACKAGE", tmp_path / "site-packages" / "titantrain")
+    assert provenance.revision() is None
+    monkeypatch.setenv("TITANTRAIN_REVISION", "container-revision")
+    assert provenance.provenance()["revision"] == "container-revision"
+
+
+def test_measurement_export(tmp_path):
+    summarize = runpy.run_path(str(ROOT / "scripts/share_measurements.py"))["summarize"]
+    source = tmp_path / "bench.json"
+    bench = json.loads((REPORTS / "comm.json").read_bytes())
+    original = json.loads(json.dumps(bench))
+    bench["hardware"].update(hostname="private", devices=["private"])
+    bench["samples"][0]["workdir"] = "private"
+    bench["revision"] = "private"
+    source.write_text(json.dumps(bench))
+    assert summarize(source) == original
+    bench["type"] = "simulated"
+    source.write_text(json.dumps(bench))
+    with pytest.raises(ValueError, match="measured"):
+        summarize(source)
+
+    metrics = tmp_path / "metrics.jsonl"
+    metrics.write_text('{"rank":0,"step":1}\n')
+    with pytest.raises(ValueError, match="no validation"):
+        summarize(metrics)
+    text = json.loads((REPORTS / "text.json").read_bytes())
+    row = text["samples"][0]
+    with metrics.open("a") as stream:
+        stream.write(json.dumps(dict(row, private="private")) + "\n")
+    env = {"hardware": dict(text["hardware"], hostname="private"), "private": "private"}
+    (tmp_path / "environment-0.json").write_text(json.dumps(env))
+    parsed = summarize(metrics)
+    assert parsed["samples"] == [row] and "private" not in json.dumps(parsed)
+
+
+@pytest.mark.parametrize("direction", ["forward", "backward"])
+def test_reference_reports_cover_all_ops(direction):
+    report = json.loads((REPORTS / f"cpu-{direction}.json").read_bytes())
+    assert report["type"] == "measured" and report["device"] == "cpu"
+    assert report["backward"] == (direction == "backward")
+    assert {r["operation"] for r in report["samples"]} == set(OPS)
+    for row in report["samples"]:
+        assert row["backend"] == "torch"
+        assert 0 < row["min_ms"] <= row["median_ms"] <= row["p95_ms"]
+
+
+def test_scaling_report_derives_from_local_windows():
+    compare = runpy.run_path(str(ROOT / "scripts/compare_runs.py"))["compare"]
+    reports = [json.loads((REPORTS / f"dp-{n}.json").read_bytes()) for n in (1, 2)]
+    assert compare(reports) == json.loads((REPORTS / "scaling.json").read_bytes())
+    doc = (ROOT / "docs/validation.md").read_text(encoding="utf-8")
+    for report in reports:
+        row = (
+            f"| {report['world_size']} | {report['tokens_per_second']:.1f} | "
+            f"{report['median_step_ms']:.1f} | {report['p95_step_ms']:.1f} |"
+        )
+        assert row in doc
+
+
+@pytest.mark.parametrize(
+    ("backend", "count"), [("triton", 25), ("native", 9), ("cublaslt", 1), ("cutlass", 1)]
+)
+def test_recorded_device_pairs(backend, count):
+    directions = ["forward", "backward"] if count > 1 else ["forward"]
+    for direction in directions:
+        report = json.loads((REPORTS / f"{backend}-{direction}.json").read_bytes())
+        assert report["type"] == "measured" and report["device"].startswith("cuda")
+        assert report["hardware"]["gpus"][0]["capability"] == [7, 5]
+        assert report["backward"] == (direction == "backward")
+        assert (report["warmup"], report["repeats"]) == (5, 20)
+        rows = report["samples"]
+        assert len(rows) == count * 2
+        if backend == "triton":
+            assert {r["operation"] for r in rows} == set(OPS)
+        for a, b in zip(rows[::2], rows[1::2], strict=True):
+            assert (a["backend"], b["backend"]) == ("torch", backend)
+            assert a["operation"] == b["operation"] and a["shapes"] == b["shapes"]
+            for row in (a, b):
+                assert 0 < row["min_ms"] <= row["median_ms"] <= row["p95_ms"]
+                assert 0 <= row["max_abs_error"] < 2e-4
+
+
+def test_device_validation_tables():
+    doc = (ROOT / "docs/validation.md").read_text(encoding="utf-8")
+    for mb in (1, 2, 4):
+        run = json.loads((REPORTS / f"gpu-mb-{mb}.json").read_bytes())
+        assert run["valid_tokens"] == run["repeats"] * mb * 128
+        assert run["overflows"] == run["warmup_overflows"] == 0
+        (rank,) = run["ranks"]
+        peak, plan = rank["peak_allocated"], rank["estimated_peak"]
+        assert rank["blas_workspace"] == 2 * 8320 * 1024
+        error = (plan - peak) / peak
+        assert rank["memory_error_fraction"] == error
+        assert f"| {peak / 2**20:.3f} | {plan / 2**20:.3f} | {error:+.3%} |" in doc
+    original = json.loads((REPORTS / "gpu-training.json").read_bytes())
+    assert f"{original['tokens_per_second']:,.1f} tokens/s" in doc
+    events = json.loads((REPORTS / "gpu.json").read_bytes())["samples"]
+    assert events[-1]["updates"] == events[-1]["step"] == 20
+    assert events[-1]["tokens"] == 5120
+    profile = json.loads((REPORTS / "gpu-profile.json").read_bytes())
+    (device,) = profile["devices"]
+    assert device["activity"]["events"] == sum(
+        device[k]["events"] for k in ("compute", "nccl", "copy", "memset")
+    )
+    assert device["nccl_overlap_fraction"] is None
+    assert f"{device['compute']['events']:,} non-NCCL kernels" in doc
+
+
+def test_native_trace_summaries():
+    def rows(kind):
+        with (REPORTS / f"nsys-{kind}.csv").open(encoding="utf-8", newline="") as source:
+            return list(csv.DictReader(source))
+
+    kernels = rows("kern_sum")
+    assert len(kernels) == 10 and all("titan::" in r["Name"] for r in kernels)
+    assert sum(int(r["Instances"]) for r in kernels) == 27
+    assert sum(int(r["Total Time (ns)"]) for r in kernels) == 90400
+    for kind in ("mem_time_sum", "mem_size_sum"):
+        assert {row["Operation"]: int(row["Count"]) for row in rows(kind)} == {
+            "[CUDA memcpy Host-to-Device]": 19,
+            "[CUDA memcpy Device-to-Host]": 23,
+            "[CUDA memset]": 12,
+        }
+
+
+def test_preset_table():
+    doc = (ROOT / "docs/experiments.md").read_text(encoding="utf-8")
+    present = set()
+    for row in doc.splitlines():
+        columns = [x.strip() for x in row.split("|")[1:-1]]
+        if columns and columns[0] in PRESETS:
+            name, count, vocab, ctx, dim, layers, heads, hidden = columns
+            model = preset(name)
+            assert name not in present
+            present.add(name)
+            assert count == f"{model.parameters():,}"
+            assert heads == f"{model.heads} / {model.kv_heads}"
+            assert [int(x.replace(",", "")) for x in (vocab, ctx, dim, layers, hidden)] == [
+                model.vocab_size,
+                model.context,
+                model.dim,
+                model.layers,
+                model.hidden,
+            ]
+    assert present == set(PRESETS)
+
+
+def test_relative_documentation_links():
+    for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md")]:
+        content = doc.read_text(encoding="utf-8")
+        for ref in re.findall(r"\]\(([^)]+)\)", content):
+            if "://" in ref or ref.startswith("mailto:"):
+                continue
+            path, _, anchor = ref.partition("#")
+            target = (doc.parent / path if path else doc).resolve()
+            assert target.is_relative_to(ROOT) and target.exists(), (doc, ref)
+            if anchor and target.suffix == ".md":
+                headings = re.findall(
+                    r"^#+ (.+)$", target.read_text(encoding="utf-8"), flags=re.MULTILINE
+                )
+                assert anchor in {
+                    re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings
+                }, (doc, ref)

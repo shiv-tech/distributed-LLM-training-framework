@@ -1,0 +1,237 @@
+{
+  "type": "measured",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "device": "cuda:0",
+  "dtype": "torch.float32",
+  "warmup": 5,
+  "repeats": 20,
+  "backward": false,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "operation": "add",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.0764285,
+      "min_ms": 0.051134,
+      "p95_ms": 0.17077799999999999
+    },
+    {
+      "operation": "add",
+      "backend": "torch",
+      "execution": "cuda_graph",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.5681179999999999,
+      "min_ms": 0.541095,
+      "p95_ms": 1.173528
+    },
+    {
+      "operation": "add",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.5619025,
+      "min_ms": 0.5291549999999999,
+      "p95_ms": 0.8138789999999999
+    },
+    {
+      "operation": "add",
+      "backend": "triton",
+      "execution": "cuda_graph",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.5708664999999999,
+      "min_ms": 0.532133,
+      "p95_ms": 1.205713
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.5826579999999999,
+      "min_ms": 0.46645699999999995,
+      "p95_ms": 1.849302
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "torch",
+      "execution": "cuda_graph",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.7304784999999999,
+      "min_ms": 0.5454669999999999,
+      "p95_ms": 1.1717929999999999
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 4.76837158203125e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.6997089999999999,
+      "min_ms": 0.552151,
+      "p95_ms": 1.447381
+    },
+    {
+      "operation": "rms_norm",
+      "backend": "triton",
+      "execution": "cuda_graph",
+      "max_abs_error": 4.76837158203125e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ],
+        [
+          58
+        ]
+      ],
+      "median_ms": 0.574138,
+      "min_ms": 0.46286099999999997,
+      "p95_ms": 1.738893
+    },
+    {
+      "operation": "gelu",
+      "backend": "torch",
+      "execution": "eager",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.105608,
+      "min_ms": 0.050721999999999996,
+      "p95_ms": 0.27561599999999997
+    },
+    {
+      "operation": "gelu",
+      "backend": "torch",
+      "execution": "cuda_graph",
+      "max_abs_error": 0.0,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.550467,
+      "min_ms": 0.20999299999999999,
+      "p95_ms": 0.947527
+    },
+    {
+      "operation": "gelu",
+      "backend": "triton",
+      "execution": "eager",
+      "max_abs_error": 2.384185791015625e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.5762125,
+      "min_ms": 0.26218199999999997,
+      "p95_ms": 2.7592719999999997
+    },
+    {
+      "operation": "gelu",
+      "backend": "triton",
+      "execution": "cuda_graph",
+      "max_abs_error": 2.384185791015625e-07,
+      "shapes": [
+        [
+          37,
+          58
+        ]
+      ],
+      "median_ms": 0.46555499999999994,
+      "min_ms": 0.194203,
+      "p95_ms": 1.181355
+    }
+  ]
+}

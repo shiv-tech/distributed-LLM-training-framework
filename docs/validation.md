@@ -1,0 +1,209 @@
+# Validation and measurement record
+
+[Home](../README.md) · [Experiment guide](experiments.md) · [GPU kernels](kernels.md) · [Recovery](recovery.md)
+
+## What has run
+
+These checks used one physical development machine. Distributed CPU workers and independent torchrun agents shared that host. GPU measurements used its single 4 GiB NVIDIA GeForce GTX 1650 under WSL2. Separate interpreter, offline compiler and pipeline simulation checks establish no device timings.
+
+| Area | Evidence | Limits |
+| --- | --- | --- |
+| Decoder and training | CPU steps on Windows with Python 3.13.4 and PyTorch 2.12.0+cpu. Linux under WSL2 with Python 3.11 and PyTorch 2.7.1+cpu, and Python 3.12 with PyTorch 2.9.1+cpu | Small-model tests. Large configurations through 7B are planning targets |
+| Parallel execution | Gloo data, tensor, sequence and pipeline runs, including eight CPU processes in a 2 × 2 × 2 layout. Updates checked against single-process references | One physical host, small tensors and local transport |
+| Restart and resizing | A real torchrun worker exited during training. Its replacement resumed from the last published generation. A separate two-agent run added a worker during training and compared exported weights with a fixed-global-batch reference | Live scale-up from 1 to 2 workers. Scale-down tested by restarting with a smaller group. No live change to TP or PP |
+| Checkpoints | Filesystem writes, corruption, interrupted publication, retention, snapshot isolation, optimizer repartitioning and S3 mirror recovery | Moto tests and HTTP requests to a loopback rclone 1.70.3 S3 server. Test the actual object store and shared filesystem before deployment |
+| Numerical kernels | PyTorch reference checks, Triton 3.5.1 and 3.7.1 interpreters and NVIDIA code generation for SM75, SM80 and SM90. SM90 PTX checked for both FP8 operand combinations. FP32 and FP16 Triton forward and backward tests on SM75, including strided and grouped attention | The device skipped all 25 BF16 operator cases. Offline compilation cannot verify runtime behavior on SM80 or SM90 |
+| Native library | C++20 with GCC 13, CMake and Ninja. Three GoogleTest layout checks. CUDA extension built for SM75 with CUDA 12.8, cuBLASLt and CUTLASS 3.8 headers. All five direct CUDA device cases passed on a GeForce GTX 1650 | Single 4 GiB device. The native correctness tests do not measure speed |
+| Operations | FastAPI, local process control, PostgreSQL 16.2, Prometheus scrape, TensorBoard events, local MLflow, OTLP over loopback, PyTorch CPU profiler and Chromium browser tests | Local services. No external tracking endpoint, production credentials or shared cluster |
+| Deployment | Compose configuration, Helm lint and render, strict Kubernetes 1.32 schema checks for the Service, Job and PVC, Terraform formatting and validation, Bash syntax and configuration tests | No infrastructure provisioned. Check permissions, storage classes, network policy, images and GPU runtime on the target system |
+
+The supplied GPU tests cover real CUDA execution, CUDA Graphs, native operators, Triton forward and backward comparisons, mixed precision, streams, multi-GPU NCCL and experimental FP8. Run them on appropriate hardware using the [kernel guide](kernels.md#numerical-tests). A skipped test provides no evidence for its device path. Physical multi-host transport, GPU collectives, FP8 training, production-scale convergence and scaling efficiency remain unverified here.
+
+## Recorded measurements
+
+### GPU training and numerical precision
+
+The [FP16 training run](results/gpu.json) used [gpu.toml](../configs/gpu.toml), PyTorch 2.12.1+cu130, Triton 3.7.1, two sequences per batch and a 128-token context. The 1,066,112-parameter decoder completed 20 updates on synthetic data. It consumed 5,120 valid targets and skipped no updates. Validation loss fell from 7.6439 at step 5 to 7.5832 at step 20. Both checkpoint generations passed integrity verification. The final generation was consolidated and used for generation.
+
+A **separate** [training benchmark](results/gpu-training.json) used four warmup updates followed by ten measured updates. It processed 2,560 tokens at 1,705.3 tokens/s including input, with median step time 147.75 ms and p95 167.16 ms. The p95 here is the maximum of ten observations. Peak allocated memory was 42.83 MiB and peak reserved memory was 64 MiB. The original planning model estimated 27.58 MiB, underestimating the allocated peak by 35.6%. All timings are local to a shared desktop and include host scheduling effects. No checkpoint or evaluation time enters this benchmark.
+
+The [precision benchmark](results/gpu-precision.json) used [debug.toml](../configs/debug.toml), standard tensor operators, two accumulated microbatches, the same initialization for both precisions and six updates each. The timing window includes startup and excludes data preparation. These short measurements answer a numerical sanity question. They cannot establish steady-state performance.
+
+| Precision | Final loss | Overflows | Final weight RMSE vs FP32 | Valid tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| FP32 | 7.491327 | 0 | 0 | 1,154.8 |
+| FP16 | 7.491325 | 0 | 0.00000373 | 1,286.4 |
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+titantrain train -c configs/gpu.toml
+titantrain verify runs/gpu/checkpoints --all
+titantrain export runs/gpu/checkpoints runs/gpu/weights.pt
+titantrain generate runs/gpu/weights.pt "A" --tokens 7
+titantrain bench training -c configs/gpu.toml --warmup 4 --repeats 10 --out runs/gpu-training.json
+titantrain bench precision -c configs/debug.toml --set train.device=cuda --repeats 6 --out runs/gpu-precision.json
+```
+
+#### GPU memory validation
+
+Allocator snapshots after a single matrix multiplication showed one 8,519,680-byte allocation after inputs and outputs were released. After backward there were two. Both remained after deleting the model, collecting Python garbage and emptying the inactive allocator cache. The revised [memory model](architecture.md) budgets these as 16.25 MiB of persistent BLAS workspace. This assumption describes the observed device and software. It is configurable and may differ elsewhere.
+
+The following repeat runs grew the effective batch with the microbatch. Each ran four warmup and ten measured updates. Each rank's error is `(estimate − allocated peak) / allocated peak`. These are allocator measurements and exclude memory that the CUDA driver or other processes allocate separately.
+
+| Sequences per microbatch | Measured peak, MiB | Estimate, MiB | Signed error |
+| ---: | ---: | ---: | ---: |
+| [1](results/gpu-mb-1.json) | 36.690 | 38.174 | +4.044% |
+| [2](results/gpu-mb-2.json) | 42.833 | 43.830 | +2.327% |
+| [4](results/gpu-mb-4.json) | 55.121 | 55.143 | +0.040% |
+
+```bash
+for mb in 1 2 4; do
+  titantrain bench training -c configs/gpu.toml --set "train.micro_batch=$mb" \
+    --warmup 4 --repeats 10 --out "runs/gpu-mb-$mb.json"
+done
+```
+
+Larger vocabularies, different attention backends, optimizer state sharding and activation checkpointing change the live set. The percentages above only characterize the displayed workloads. Plan with headroom and verify the intended configuration.
+
+#### Device trace
+
+The [three-step profile](results/gpu-profile.json) contains counts and interval statistics derived from a real PyTorch CUDA trace. On the same GPU, the FP16 configuration emitted 2,908 non-NCCL kernels, 40 copy events and three fills. It recorded no NCCL activity. The [trace guide](kernels.md#reading-a-profile) explains how to inspect another rank or reproduce a summary. Profiling included initialization work and added overhead. The trace is separate from the throughput measurements.
+
+The integrated GPU training tests also compared the 17-token sliding-window decoder against a dense CUDA reference. The variants used Triton, CPU-offloaded ZeRO stage 3, and both together. Three uneven, accumulated updates agreed within the tolerances in [test_gpu.py](../tests/test_gpu.py) for losses, gradient norms, FP32 weights and AdamW moments. The stage-3 case here has one owner. Multi-owner parity was tested under Gloo.
+
+### Operator measurements on the GTX 1650
+
+The [Triton forward](results/triton-forward.json) and [forward plus backward](results/triton-backward.json) files pair all 25 operators with their PyTorch mathematical references. The [native forward](results/native-forward.json) and [native backward](results/native-backward.json) files cover nine CUDA C++ operators. Each case uses FP32, five warmups and twenty synchronized wall-clock samples. Each row includes dimensions, maximum absolute difference, minimum, median and p95. A backward comparison calls forward and then computes all floating input gradients.
+
+| Operator | Reference forward, ms | Triton forward, ms | Reference with backward, ms | Triton with backward, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Matrix multiplication | 0.1100 | 0.5439 | 1.9395 | 1.8097 |
+| Softmax | 0.2919 | 0.6915 | 1.6222 | 1.8433 |
+| RMSNorm | 0.1654 | 0.1903 | 3.3679 | 1.8904 |
+| Windowed tiled attention | 1.3981 | 0.3603 | 4.7292 | 1.6439 |
+
+These medians include Python dispatch and device synchronization. The tiled attention case has two sequences, four query heads, one KV head, length 37, head width 58 and a window of 13. Its reference explicitly forms the score matrix and mask. A comparison against fused PyTorch SDPA would require a separate benchmark.
+
+Additional runs cover [cuBLASLt](results/cublaslt-forward.json), [CUTLASS](results/cutlass-forward.json) and [CUDA Graph replay](results/gpu-graphs.json). Host load varied substantially. For example, median PyTorch matrix multiplication measured 0.5708 ms in the cuBLASLt run and 0.0770 ms in the CUTLASS run. Compare operators within each file and repeat on the target hardware. The graph timing includes input copies and owned output copies.
+
+```bash
+for backend in triton native; do
+  for direction in forward backward; do
+    extra=()
+    if [[ "$direction" == backward ]]; then extra+=(--backward); fi
+    titantrain bench kernels --backend "$backend" --set train.device=cuda --warmup 5 --repeats 20 \
+      --out "runs/$backend-$direction.json" "${extra[@]}"
+  done
+done
+for backend in cublaslt cutlass; do
+  titantrain bench kernels --backend "$backend" --set train.device=cuda --warmup 5 --repeats 20 \
+    --out "runs/$backend-forward.json"
+done
+titantrain bench kernels --backend triton --graph --ops add,rms_norm,gelu \
+  --set train.device=cuda --warmup 5 --repeats 20 --out runs/gpu-graphs.json
+```
+
+#### Native device trace
+
+Nsight Systems 2026.3.2 captured all five C++ CUDA tests in one process. The [kernel summary](results/nsys-kern_sum.csv) contains 27 launches across ten symbols. Their durations sum to 90,400 ns. The [memory times](results/nsys-mem_time_sum.csv) and [sizes](results/nsys-mem_size_sum.csv) show 19 host-to-device transfers, 23 device-to-host transfers and 12 fills. These are tiny correctness tests with no warmup. Their event times are unsuitable for ranking operators or predicting training speed.
+
+To reproduce, build `cuda_tests` with the [native build instructions](kernels.md#build-the-c20-and-cuda-extension) and run `bash scripts/profile.sh native`. The script writes the report and CSV summaries below a fresh `runs/profiles` directory. Set `CUDA_TESTS` to override the binary path. The original profiler databases stay local.
+
+Nsight Compute 2026.3.1 connected to the RMSNorm device test, which passed. Counter collection returned `ERR_NVGPUCTRPERM` on this machine. No achieved occupancy, bandwidth or instruction-throughput measurements are available from that attempt. No host clock or access settings were changed.
+
+### Small language model
+
+On the original [training](../examples/corpus/train.txt) and [validation](../examples/corpus/valid.txt) sentences, [text.toml](../configs/text.toml) processed 97,893 valid next-token targets over 250 updates. Mean validation loss was 3.0853 at the first evaluation, step 10, and 0.1712 at step 250. The [validation records](results/text.json) include all 25 evaluations. This intentionally repetitive corpus exercises the data path, optimization and generation. It is unsuitable for judging general language quality.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+titantrain train -c configs/text.toml --set run.output=runs/validation-text
+titantrain verify runs/validation-text/checkpoints --all
+titantrain export runs/validation-text/checkpoints runs/validation-text/weights.pt
+titantrain generate runs/validation-text/weights.pt "At dawn the blue boat" --tokens 45
+python scripts/share_measurements.py runs/validation-text/metrics.jsonl runs/validation-text/report.json
+```
+
+### CPU operator and precision runs
+
+The [forward](results/cpu-forward.json) and [forward plus backward](results/cpu-backward.json) records contain all 25 operations on the **PyTorch CPU reference** with three warmups and ten measured samples per case. A zero difference for a reference compared with itself is expected. Independent derivative checks live in the test suite.
+
+The [six-step precision run](results/precision.json) used the 1M debug model on an Intel Core i5-12450H, PyTorch 2.9.1+cpu, one compute thread and a shared WSL2 host. FP32 recorded 824.1 valid tokens per second. BF16 recorded 487.2 with a final weight RMSE of 0.00001326 against FP32. Both paths reported zero overflows. FP16 was unavailable. Rates cover the training step, excluding input preparation and checkpoint publication. Six steps include startup effects and are too short to establish steady-state performance or convergence.
+
+### Fixed global batch on one and two CPU workers
+
+The [single-worker](results/dp-1.json) and [two-worker](results/dp-2.json) measurements used the same 1,066,112-parameter decoder, 32-token context, seven samples per update, three warmup updates and six measured updates. Each processed 1,344 valid targets in the measured window. Neither skipped an update. The [comparison](results/scaling.json) records a maximum absolute step-loss difference of 9.54 × 10⁻⁷.
+
+| Gloo workers | Valid tokens/s including input | Median step, ms | p95 step, ms |
+| ---: | ---: | ---: | ---: |
+| 1 | 811.8 | 149.1 | 575.7 |
+| 2 | 785.8 | 269.1 | 397.2 |
+
+The two-worker rate was 0.968 times the one-worker rate. The tiny workload ran on a shared host with collective-order checks enabled. The p95 is the slowest of only six samples. Repeat the measurement with a longer window on the intended hardware before selecting a layout.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+CONFIG=configs/gloo.toml DEVICE=cpu GLOBAL_BATCH=7 WARMUP=3 REPEATS=6 \
+  bash scripts/scale.sh runs/scaling 1 2
+python scripts/compare_runs.py runs/scaling/dp-1.json runs/scaling/dp-2.json
+```
+
+### Local communication
+
+The [two-process Gloo report](results/comm.json) used 262,151 FP32 elements, or 1,048,604 bytes, three warmups and six samples per rank. The table gives the larger of the two rank medians. The two processes ran on one host, so hierarchical reduction had one host group. These observations measure local overhead under shared load, with no physical network benchmark.
+
+| Algorithm | Slowest rank median, ms | Input GB/s |
+| --- | ---: | ---: |
+| Gloo collective | 4.468 | 0.235 |
+| Ring | 10.254 | 0.102 |
+| Tree | 10.511 | 0.100 |
+| Hierarchical | 7.767 | 0.135 |
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+titantrain bench kernels --set train.device=cpu --out runs/forward.json
+titantrain bench kernels --set train.device=cpu --backward --out runs/backward.json
+titantrain bench precision -c configs/debug.toml --set train.device=cpu --repeats 6 --out runs/precision.json
+torchrun --standalone --nproc-per-node=2 --module titantrain bench comm \
+  --set train.device=cpu --elements 262151 --warmup 3 --repeats 6 --out runs/comm.json
+python scripts/share_measurements.py runs/comm.json runs/shareable-comm.json
+```
+
+[share_measurements.py](../scripts/share_measurements.py) projects a TitanTrain output onto a small set of published fields. It omits paths, hostnames, interface details and GPU identifiers. Inspect the resulting JSON before sharing. It never uploads a report. The raw local reports can contain infrastructure identifiers. Keep them private.
+
+## Reproduce the tests
+
+Use a clean environment from the [quick start](../README.md#quick-start). On machines with little memory, run the ordinary suite first, then enable larger process groups separately. Use separate shells or fresh Python processes for Triton interpreter and compiler modes.
+
+```bash
+python -m pip install -e '.[dev,server,storage]' 'moto[s3]' pyarrow tokenizers sentencepiece pyyaml kubernetes-validate==1.35.0
+ruff check src tests scripts examples web/tests/server.py
+ruff format --check src tests scripts examples web/tests/server.py
+mypy src/titantrain
+pytest -q -m 'not cuda and not codegen and not interpreter'
+TITANTRAIN_TEST_8=1 pytest -q tests/test_trainer.py -k hybrid
+TITANTRAIN_TEST_RESTART=1 pytest -q tests/test_elastic.py -k supervisor
+TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py
+# Optional, with rclone installed
+TITANTRAIN_TEST_RCLONE="$(command -v rclone)" pytest -q tests/test_storage.py
+```
+
+The torchrun agent tests require a POSIX system, local ports and working subprocess launch. Use the Python 3.12 and PyTorch 2.9.1 environment for live resize. To exercise all optional integrations, install `.[monitor]` and set `TITANTRAIN_TEST_POSTGRES` to a dedicated test database URL. Keep credentials outside configuration files. The [CI workflow](../.github/workflows/ci.yml) describes the separate compiler, C++, service and browser jobs. The [manual GPU workflow](../.github/workflows/gpu.yml) expects a provisioned runner with CUDA PyTorch, its matching Triton package, a CUDA toolkit, a supported host compiler and GoogleTest development files.
+
+For a release, use `python -m build` from a clean Git checkout. Run `python scripts/verify_package.py` to compare source distribution paths and bytes to the checkout, inspect the command line entry point and license, check the installed Python module set and verify the checksums in the wheel's RECORD.
+
+## Interface and test index
+
+| Contract | Tests |
+| --- | --- |
+| Configuration, model layout, attention variants, generation and recomputation | [model](../tests/test_model.py), [runtime and planner](../tests/test_runtime.py) |
+| Topology, communication and autograd-aware tensor sharding | [collectives](../tests/test_collectives.py), [trainer parity](../tests/test_trainer.py) |
+| Microbatch schedules, live activations and pipeline gradients | [pipeline](../tests/test_pipeline.py) |
+| Gradient reduction, state sharding, clipping, loss scaling and storage | [optimizer](../tests/test_optimizer.py), [offload](../tests/test_offload.py) |
+| Tokenization, packing, sampling, masking and restart cursor | [data](../tests/test_data.py) |
+| Training, fine-tuning, adapter merging and export | [independent decoder and update](../tests/test_oracle.py), [trainer](../tests/test_trainer.py), [quantization](../tests/test_quantization.py), [CLI](../tests/test_cli.py) |
+| Atomic publication, restore, elastic changes and worker failures | [checkpoint](../tests/test_checkpoint.py), [S3 protocol](../tests/test_storage.py), [recovery](../tests/test_recovery.py), [elastic](../tests/test_elastic.py), [agents](../tests/test_agents.py), [bootstrap deadline](../tests/test_watchdog.py) |
+| End-to-end benchmark accounting and matched-run comparison | [training benchmarks](../tests/test_throughput.py) |
+| Kernel arithmetic, lowering and real device execution | [interpreter](../tests/test_interpreter.py), [code generation](../tests/test_codegen.py), [CUDA](../tests/test_gpu.py), [FP8](../tests/test_fp8.py), [native layouts](../native/tests/layout.cpp), [device numerics](../native/tests/cuda.cpp) |
+| Event sinks, local job API, deployment and web console | [monitoring](../tests/test_monitor.py), [trace analysis](../tests/test_trace.py), [service](../tests/test_server.py), [deployment](../tests/test_deploy.py), [browser](../web/tests/console.spec.ts) |
+| Package identity, reports, preset counts and documentation links | [release materials](../tests/test_materials.py) |
