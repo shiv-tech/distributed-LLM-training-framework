@@ -10,7 +10,9 @@ import uvicorn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from titantrain.config import Config, ModelConfig, RunConfig, TrainConfig
+from titantrain.monitor.files import atomic_json
 from titantrain.monitor.server import create_app
+from titantrain.monitor.trace import read_trace
 
 
 def main():
@@ -38,9 +40,17 @@ def main():
                     lr=0.002,
                     seed=14,
                 ),
-                run=RunConfig(output=str(root / name), checkpoint_every=8, keep=2),
+                run=RunConfig(
+                    output=str(root / name),
+                    checkpoint_every=8,
+                    keep=2,
+                    profile_steps=int(name == "decoder-swiglu"),
+                ),
             )
             train(cfg)
+            if cfg.run.profile_steps:
+                snapshot = read_trace(root / name / "rank-0.trace.json")
+                atomic_json(root / name / "rank-0.profile.json", snapshot)
         return
     with TemporaryDirectory(prefix="titantrain-ui-") as tmp:
         root = Path(os.getenv("TITANTRAIN_E2E_DATA", tmp))

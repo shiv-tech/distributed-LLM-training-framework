@@ -38,6 +38,7 @@ import {
   type Sample,
 } from "./api";
 import { LinePanel, navy, orange, Spark, teal } from "./Charts";
+import Profile from "./Profile";
 import Simulator from "./Simulator";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
@@ -458,20 +459,32 @@ function Resources({
         </section>
       </div>
       <div className="chart-grid">
-        <LinePanel
-          title="Communication"
-          rows={rows}
-          series={[
-            { field: "payload_bytes", name: "Payload bytes", color: navy },
-          ]}
-          integer
-        />
+        {world(run) > 1 || rows.some((r) => r.payload_bytes > 0) ? (
+          <LinePanel
+            title="Communication"
+            rows={rows}
+            series={[{ field: "payload_bytes", name: "Payload", color: navy }]}
+            bytes
+          />
+        ) : (
+          <LinePanel
+            title="Step time"
+            rows={rows}
+            series={[
+              {
+                field: "step_seconds",
+                name: "Duration in seconds",
+                color: navy,
+              },
+            ]}
+          />
+        )}
         {gpu ? (
           <LinePanel
             title="GPU memory"
             rows={rows}
             series={[
-              { field: "peak_allocated", name: "Peak bytes", color: teal },
+              { field: "peak_allocated", name: "Peak allocated", color: teal },
               {
                 field: "estimated_peak",
                 name: "Estimate",
@@ -479,7 +492,7 @@ function Resources({
                 dashed: true,
               },
             ]}
-            integer
+            bytes
           />
         ) : (
           <LinePanel
@@ -501,6 +514,7 @@ function Resources({
         durations. Positive memory error means the estimate exceeded the
         measured peak.
       </p>
+      {run.trace && <Profile trace={run.trace} rank={rank} />}
     </>
   );
 }
@@ -719,7 +733,7 @@ function App() {
           }
           const url = "runs/" + encodeURIComponent(current.name);
           const [info, points] = await Promise.all([
-            request<Details>(url, token, undefined, signal),
+            request<Details>(url + "?rank=" + rank, token, undefined, signal),
             request<Sample[]>(
               url + "/metrics?limit=5000&rank=" + rank,
               token,

@@ -71,6 +71,44 @@ test("mobile layout keeps controls and charts reachable", async ({ page }) => {
   await expect(page.getByRole("dialog")).not.toBeVisible();
 });
 
+test("inspect a measured host profile without CUDA events", async ({
+  page,
+}) => {
+  await page.goto("/#run/decoder-swiglu");
+  await page.getByRole("button", { name: "Resources" }).click();
+  await expect(page.getByText("Profiled regions")).toBeVisible();
+  await expect(page.getByText("CPU operator time")).toBeVisible();
+  await expect(page.locator(".profile-row")).toHaveCount(5);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
+if (process.env.TITANTRAIN_TEST_GPU_PROFILE) {
+  test("inspect device activity captured on CUDA", async ({ page }) => {
+    await page.goto("/#run/gpu-profile");
+    await page.getByRole("button", { name: "Resources" }).click();
+    await expect(
+      page.getByRole("heading", { name: "GPU activity" }),
+    ).toBeVisible();
+    await expect(page.getByText("NCCL overlap with compute")).toBeVisible();
+    await expect(page.getByText("Compute kernels")).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: "Step time by training step" }),
+    ).toBeVisible();
+    await expect(page.locator(".profile-row")).toHaveCount(5);
+    if (process.env.TITANTRAIN_SCREENSHOTS) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        path: process.env.TITANTRAIN_SCREENSHOTS + "/profile.png",
+        fullPage: true,
+        animations: "disabled",
+      });
+    }
+  });
+}
+
 test("select a distributed worker and inspect its real counters", async ({
   page,
 }) => {
@@ -82,6 +120,9 @@ test("select a distributed worker and inspect its real counters", async ({
   await expect(page.getByText("Rank 1 · Step 4")).toBeVisible();
   await expect(page.getByText("No GPU metrics")).toBeVisible();
   await expect(page.getByText("Communication payload")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "Communication by training step" }),
+  ).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(2);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();

@@ -7,7 +7,7 @@ import {
   MarkPointComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
-import { fixed, number, type Sample } from "./api";
+import { fixed, memory, number, type Sample } from "./api";
 
 ec.use([
   LineChart,
@@ -58,11 +58,13 @@ export function LinePanel({
   title,
   series,
   integer = false,
+  bytes = false,
 }: {
   rows: Sample[];
   title: string;
   series: Series[];
   integer?: boolean;
+  bytes?: boolean;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const chart = useRef<ec.EChartsType | null>(null);
@@ -80,7 +82,11 @@ export function LinePanel({
   }, []);
   useEffect(() => {
     const fmt = (v: number) =>
-      integer ? number(v) : fixed(v, v !== 0 && Math.abs(v) < 0.01 ? 6 : 3);
+      bytes
+        ? memory(v)
+        : integer
+          ? number(v)
+          : fixed(v, v !== 0 && Math.abs(v) < 0.01 ? 6 : 3);
     chart.current?.setOption(
       {
         animation: false,
@@ -116,6 +122,7 @@ export function LinePanel({
         yAxis: {
           type: "value",
           scale: true,
+          minInterval: integer || bytes ? 1 : 0,
           splitNumber: 4,
           splitLine: { lineStyle: { color: "#e5e9ee", type: "dashed" } },
           axisLabel: {
@@ -123,11 +130,13 @@ export function LinePanel({
             fontSize: 11,
             margin: 12,
             formatter: (v: number) =>
-              integer
-                ? number(v)
-                : Math.abs(v) < 0.01 && v !== 0
-                  ? v.toExponential(1)
-                  : String(Number(v.toFixed(4))),
+              bytes
+                ? memory(v)
+                : integer
+                  ? number(v)
+                  : Math.abs(v) < 0.01 && v !== 0
+                    ? v.toExponential(1)
+                    : String(Number(v.toFixed(4))),
           },
         },
         series: series.map((s) => ({
@@ -157,7 +166,7 @@ export function LinePanel({
       },
       true,
     );
-  }, [rows, series, integer]);
+  }, [rows, series, integer, bytes]);
   return (
     <section className="panel chart">
       <div className="panel-head">

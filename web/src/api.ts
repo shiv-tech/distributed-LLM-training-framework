@@ -62,7 +62,28 @@ export type Run = {
   job_state?: string;
   profile?: string;
 };
+export type TraceActivity = {
+  events: number;
+  active_us: number;
+  sum_us: number;
+  span_us: number;
+};
+export type TraceSummary = {
+  cpu_ops: TraceActivity;
+  regions: Record<string, TraceActivity>;
+  devices: Array<{
+    device: number | null;
+    activity: TraceActivity;
+    compute: TraceActivity;
+    nccl: TraceActivity;
+    copy: TraceActivity;
+    memset: TraceActivity;
+    compute_nccl_overlap_us: number;
+    nccl_overlap_fraction: number | null;
+  }>;
+};
 export type Details = Run & {
+  trace?: TraceSummary | null;
   batch?: number;
   mode?: string;
   device?: string;
