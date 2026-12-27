@@ -19,15 +19,9 @@ from ..config import Config
 from ..parallel.topology import Mesh
 from ..planning import estimate
 from ..runtime import hardware
+from .files import atomic_json as atomic_json
 
 log = logging.getLogger(__name__)
-
-
-def atomic_json(path: Path, record: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    stage = path.with_suffix(f".{os.getpid()}.tmp")
-    stage.write_text(json.dumps(record, indent=2, allow_nan=False), encoding="utf-8")
-    os.replace(stage, path)
 
 
 def revision() -> str | None:

@@ -1,0 +1,120 @@
+"""Optional service tests use a temporary root and offline CPU training."""
+
+import json
+import os
+import time
+
+import pytest
+
+from titantrain.config import Config
+from titantrain.monitor.events import atomic_json
+from titantrain.monitor.jobs import Registry, safe_path, tail
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient
+
+from titantrain.monitor.server import create_app
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch):
+    for key in (
+        "TITANTRAIN_DSN",
+        "TITANTRAIN_ADMIN_TOKEN",
+        "TITANTRAIN_PROFILES",
+        "TITANTRAIN_READ_TOKEN",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_tail_and_guards(tmp_path):
+    events = tmp_path / "metrics.jsonl"
+    events.write_text('{"step":1}\n{"step":2}\n{"ste', encoding="utf-8")
+    assert tail(events, 1) == [{"step": 2}]
+    for path in ("../elsewhere", "/root", "a/b", "..", "\\escape", ""):
+        with pytest.raises(ValueError):
+            safe_path(tmp_path, path)
+    reg = Registry(tmp_path)
+    reg.create("job", "debug")
+    reg.set("job", "completed", 0)
+    assert reg.get("job") == ("debug", "completed", 0)
+
+
+def test_read_only(tmp_path, monkeypatch):
+    empty = TestClient(create_app(tmp_path / "absent"))
+    assert empty.get("/api/runs").json() == []
+    assert not (tmp_path / "absent").exists()
+    run = tmp_path / "smoke"
+    cfg = Config()
+    atomic_json(run / "config.json", cfg.to_dict())
+    atomic_json(run / "status.json", {"state": "completed"})
+    (run / "metrics.jsonl").write_text(json.dumps({"step": 1, "loss": 4.2}) + "\n")
+    client = TestClient(create_app(tmp_path))
+    assert client.get("/healthz").json()["ok"]
+    assert client.get("/api/runs").json()[0]["last"]["loss"] == 4.2
+    assert client.get("/api/runs/smoke").json()["batch"] == cfg.batch_size
+    assert client.get("/api/runs/smoke/metrics").json() == [{"step": 1, "loss": 4.2}]
+    assert client.get("/api/runs/missing").status_code == 404
+    assert client.get("/api/schedule?pp=2&microbatches=3").json()["idle"] == pytest.approx(0.25)
+    assert client.post("/api/jobs", json={"profile": "debug"}).status_code == 403
+    assert not (tmp_path / ".jobs.sqlite3").exists()
+    monkeypatch.setenv("TITANTRAIN_READ_TOKEN", "testread")
+    private = TestClient(create_app(tmp_path))
+    assert private.get("/api/runs").status_code == 401
+    assert private.get("/api/runs", headers={"Authorization": "Bearer testread"}).status_code == 200
+
+
+@pytest.mark.integration
+def test_controlled_launch(tmp_path, monkeypatch):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / "debug.toml").write_text("""
+[model]
+vocab_size = 64
+context = 4
+dim = 16
+hidden = 32
+layers = 1
+[train]
+device = "cpu"
+steps = 2
+[run]
+checkpoint_every = 1
+""")
+    monkeypatch.setenv("TITANTRAIN_ADMIN_TOKEN", "testkey")
+    monkeypatch.setenv("TITANTRAIN_PROFILES", str(profiles))
+    monkeypatch.setenv(
+        "PYTHONPATH", os.path.abspath("src") + os.pathsep + os.getenv("PYTHONPATH", "")
+    )
+    app = create_app(tmp_path / "runs")
+    client = TestClient(app)
+    auth = {"Authorization": "Bearer testkey"}
+    assert client.get("/api/profiles").json() == ["debug"]
+    assert client.post("/api/jobs", json={"profile": "debug"}).status_code == 401
+    assert client.post("/api/jobs", headers=auth, json={"profile": "../../file"}).status_code == 409
+    assert (
+        client.post(
+            "/api/jobs", headers=auth, json={"profile": "debug", "argv": "unsafe"}
+        ).status_code
+        == 422
+    )
+    request = client.post("/api/jobs", headers=auth, json={"profile": "debug"})
+    assert request.status_code == 202
+    name = request.json()["name"]
+    stop = client.post(f"/api/jobs/{name}/stop", headers=auth)
+    assert stop.status_code == 202
+
+    def wait():
+        end = time.monotonic() + 150
+        while time.monotonic() < end and name in app.state.jobs.active:
+            time.sleep(0.1)
+        result = client.get(f"/api/runs/{name}").json()
+        assert result["status"] != "failed", (tmp_path / "runs" / name / "launcher.log").read_text()
+        return result
+
+    status = wait()
+    assert status["status"] == "interrupted" and len(status["checkpoints"]) == 1
+    resumed = client.post("/api/jobs", headers=auth, json={"profile": "debug", "resume": name})
+    assert resumed.status_code == 202
+    status = wait()
+    assert status["status"] == "completed" and status["last"]["step"] == 2

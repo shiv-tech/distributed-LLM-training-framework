@@ -17,6 +17,8 @@ dist/
 runs/
 checkpoints/
 node_modules/
+test-results/
+playwright-report/
 *.pt
 *.bin
 *.nsys-rep
