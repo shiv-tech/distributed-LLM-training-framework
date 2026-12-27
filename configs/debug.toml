@@ -1,0 +1,14 @@
+# Offline smoke training on CPU or one CUDA device.
+[model]
+preset = "1m"
+[train]
+steps = 12
+micro_batch = 2
+accumulation = 2
+warmup = 2
+evaluate_every = 4
+deterministic = true
+[run]
+output = "runs/debug"
+checkpoint_every = 4
+keep = 2

@@ -1,0 +1,372 @@
+"""The training orchestration layer. All model-parallel work flows through Pipeline."""
+
+from __future__ import annotations
+
+import logging
+import math
+import os
+import random
+import signal
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from .adapters import inject_lora
+from .checkpoint import Checkpoints, restore_random, snapshot
+from .config import Config, ModelConfig, TrainConfig
+from .data.loader import Batch, BatchSource
+from .monitor.events import Events, Profiler
+from .optim.engine import Optimizer
+from .optim.precision import LossScaler, autocast, precision_dtype
+from .optim.shard import ParameterShards
+from .parallel.data import GradientReducer
+from .parallel.pipeline import Pipeline, make_stages
+from .parallel.tensor import load_full_weights, sync_replicas
+from .parallel.topology import Mesh
+from .planning import estimate
+from .runtime import memory_stats, oom_report
+
+logger = logging.getLogger(__name__)
+Callback = Callable[[dict[str, Any]], None]
+
+
+def learning_rate(t: TrainConfig, updates: int) -> float:
+    """Use successful optimizer updates as the schedule clock. Index zero is the first step."""
+    if updates < t.warmup:
+        return t.lr * (updates + 1) / t.warmup
+    if t.decay == "constant":
+        return t.lr
+    ratio = min(1.0, (updates - t.warmup) / max(1, t.steps - t.warmup - 1))
+    factor = 1 - ratio if t.decay == "linear" else (1 + math.cos(math.pi * ratio)) * 0.5
+    return t.min_lr + (t.lr - t.min_lr) * factor
+
+
+@dataclass
+class Progress:
+    step: int = 0
+    cursor: int = 0
+    tokens: int = 0
+    overflows: int = 0
+    best_loss: float = math.inf
+    stale: int = 0
+
+
+def _seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed % (2**32))
+    torch.manual_seed(seed)
+
+
+@contextmanager
+def stop_signals() -> Iterator[threading.Event]:
+    stop = threading.Event()
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            previous[sig] = signal.getsignal(sig)
+            signal.signal(sig, lambda *_: stop.set())
+    try:
+        yield stop
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+class Trainer:
+    def __init__(self, cfg: Config, mesh: Mesh, *, callbacks: tuple[Callback, ...] = ()):
+        self.cfg = cfg = replace(cfg, parallel=mesh.config)
+        self.mesh, self.callbacks = mesh, callbacks
+        t, p = cfg.train, cfg.parallel
+        if cfg.data.path and t.evaluate_every and not cfg.data.validation:
+            raise ValueError("supply an explicit validation split for real training data")
+        precision_dtype(t.precision, mesh.device)
+        if t.kernel == "triton" and mesh.device.type != "cuda":
+            raise ValueError("Triton training requires CUDA")
+        _seed(t.seed)
+        self.stages = make_stages(cfg, mesh)
+        if t.weights:
+            initial = torch.load(t.weights, map_location="cpu", weights_only=True)
+            if ModelConfig(**initial["config"]) != cfg.model:
+                raise ValueError("model configuration differs from portable weights")
+            for stage in self.stages.values():
+                load_full_weights(stage, initial["weights"], mesh.tp)
+            del initial
+        if t.mode == "lora":
+            inject_lora(self.stages, t.lora_rank, t.lora_alpha, t.seed)
+        if p.zero == 3:
+            # Initialization is deterministic by logical parameter name before DP partitioning.
+            shards = ParameterShards(mesh)
+            for stage in self.stages.values():
+                shards.attach(stage)
+        else:
+            mesh.broadcast_model(self.stages)
+        self.pipeline = Pipeline(self.stages, mesh, cfg)
+        duplicate = None
+        if mesh.pp.index and mesh.pp.index == p.pp - 1:
+            duplicate = self.stages[str(p.pp * p.chunks - 1)].tied_parameter()
+        self.reducer = (
+            GradientReducer(self.stages, mesh.dp, p.sync, p.bucket_mb, average=False)
+            if p.zero < 2
+            else None
+        )
+        self.optimizer = Optimizer(
+            self.stages,
+            mesh,
+            t.optimizer,
+            t.weight_decay,
+            fused=t.kernel == "triton",
+            duplicate=duplicate,
+        )
+        self.scaler = LossScaler.from_config(t)
+        self.progress = Progress()
+        self.stream_seed = t.seed + mesh.dp.index * 10007 + mesh.pp.index * 1009
+        if p.sequence:
+            self.stream_seed += mesh.tp.index
+        _seed(self.stream_seed)
+
+    def state(self) -> dict:
+        return snapshot(
+            self.cfg, self.mesh, self.stages, self.optimizer, self.scaler, asdict(self.progress)
+        )
+
+    def load(self, state: dict) -> None:
+        old = Config.from_dict(state["config"])
+        if (
+            old.model != self.cfg.model
+            or old.data != self.cfg.data
+            or old.batch_size != self.cfg.batch_size
+            or old.train.mode != self.cfg.train.mode
+            or old.train.seed != self.cfg.train.seed
+            or old.train.precision != self.cfg.train.precision
+        ):
+            raise ValueError(
+                "incompatible restart. For a new run, initialize from exported weights"
+            )
+        self.stages.load_state_dict(state["model"])
+        self.optimizer.load_state_dict(state["optimizer"])
+        if state["scheduler"]["updates"] != self.optimizer.steps:
+            raise ValueError("scheduler and optimizer disagree")
+        self.scaler = LossScaler(**state["scaler"])
+        self.progress = Progress(**state["progress"])
+        if old.parallel.dp == self.cfg.parallel.dp:
+            restore_random(state["rng"], self.mesh.device)
+        else:
+            # Dropout streams are intentionally re-keyed on membership changes.
+            _seed(self.stream_seed + 104729 * self.progress.step)
+
+    def _count(self, batch: Batch) -> int:
+        local = torch.stack([y.ne(-100).sum() for _, y in batch.microbatches]).sum()
+        return int(self.mesh.dp.all_reduce(local).item())
+
+    @contextmanager
+    def _context(self):
+        offload = self.cfg.train.offload_activations and self.mesh.device.type == "cuda"
+        storage = torch.autograd.graph.save_on_cpu(pin_memory=True) if offload else nullcontext()
+        with autocast(self.cfg.train, self.mesh.device), storage:
+            yield
+
+    def _payload(self) -> int:
+        groups = (
+            self.mesh.dp,
+            self.mesh.tp,
+            self.mesh.pp,
+            self.mesh.world,
+            *self.mesh.channels.values(),
+        )
+        return sum(sum(group.payload.values()) for group in groups)
+
+    def step(self, batch: Batch) -> dict[str, Any]:
+        mesh, t = self.mesh, self.cfg.train
+        self.stages.train()
+        if mesh.device.type == "cuda":
+            torch.cuda.synchronize(mesh.device)
+            torch.cuda.reset_peak_memory_stats(mesh.device)
+        start = time.perf_counter()
+        initial_payload = self._payload()
+        self.optimizer.zero_grad()
+        valid = self._count(batch)
+        if not valid:
+            raise ValueError("global batch contains no unmasked targets")
+        lr = learning_rate(t, self.optimizer.steps)
+        # Use sums throughout. Normalize once by every valid token across accumulation and DP.
+        subtotal = self.pipeline.run(
+            batch.microbatches,
+            self.scaler.scale / valid,
+            last_backward=self.reducer.arm if self.reducer else None,
+            context=self._context,
+        )
+        if self.reducer:
+            self.reducer.finish()
+        sync_replicas(self.stages, mesh.tp, mesh.device)
+        self.pipeline.sync_tied_gradients()
+        mean = mesh.dp.all_reduce(subtotal) / valid
+        grads = self.optimizer.prepare()
+        ok, norm = self.scaler.unscale_and_clip(grads, mesh, t.clip, mean)
+        if ok:
+            self.optimizer.step(lr)
+        else:
+            self.progress.overflows += 1
+        self.progress.step += 1
+        self.progress.tokens += valid
+        self.progress.cursor += batch.consumed
+        if mesh.device.type == "cuda":
+            torch.cuda.synchronize(mesh.device)
+        elapsed = torch.tensor(
+            [time.perf_counter() - start], device=mesh.device, dtype=torch.float64
+        )
+        seconds = mesh.world.all_reduce(elapsed, torch.distributed.ReduceOp.MAX).item()
+        stats = self.pipeline.stats
+        memory = memory_stats(mesh.device)
+        return {
+            "step": self.progress.step,
+            "updates": self.optimizer.steps,
+            "loss": mean.item(),
+            "tokens": self.progress.tokens,
+            "valid_tokens": valid,
+            "cursor": self.progress.cursor,
+            "lr": lr,
+            "grad_norm": norm,
+            "loss_scale": self.scaler.scale,
+            "skipped": not ok,
+            "step_seconds": seconds,
+            "tokens_per_second": valid / seconds,
+            "pp_wait_fraction": stats.wait_fraction,
+            "pp_peak_buffers": stats.peak_buffers,
+            "pp_simulated_idle": stats.simulated_idle_fraction,
+            "payload_bytes": self._payload() - initial_payload,
+            **memory,
+        }
+
+    @torch.no_grad()
+    def evaluate(self, source: BatchSource | None = None) -> dict[str, float]:
+        self.stages.eval()
+        source = source or BatchSource(self.cfg, self.mesh, validation=True)
+        total = torch.zeros((), device=self.mesh.device)
+        count = 0
+        try:
+            for _ in range(self.cfg.train.eval_batches):
+                batch = source.next()
+                count += self._count(batch)
+                total += self.pipeline.run(batch.microbatches, train=False, context=self._context)
+                if not source.stream and source.cursor >= source.size:
+                    break
+            if not count:
+                raise ValueError("no validation targets")
+            value = self.mesh.dp.all_reduce(total).item() / count
+            return {
+                "validation_loss": value,
+                "perplexity": math.exp(value) if value < 700 else math.inf,
+            }
+        finally:
+            self.stages.train()
+
+    def fit(self, store: Checkpoints, events: Events, stop: threading.Event) -> Progress:
+        cfg, mesh = self.cfg, self.mesh
+        if cfg.run.resume:
+            state = store.restore()
+            if state is not None:
+                self.load(state)
+                del state
+        progress = self.progress
+        source = BatchSource(cfg, mesh, progress.cursor)
+        events.status("running", step=progress.step)
+        profile = Profiler(cfg, mesh)
+        interrupted = False
+        try:
+            while progress.step < cfg.train.steps:
+                tick = time.perf_counter()
+                batch = source.next()
+                load_seconds = time.perf_counter() - tick
+                row = self.step(batch)
+                row.update(data_seconds=load_seconds, first_sample=batch.ids[0])
+                if "peak_allocated" in row:
+                    row.update(
+                        estimated_peak=events.plan.total,
+                        memory_error_bytes=events.plan.total - row["peak_allocated"],
+                    )
+                if cfg.train.evaluate_every and progress.step % cfg.train.evaluate_every == 0:
+                    row.update(self.evaluate())
+                    if row["validation_loss"] < progress.best_loss:
+                        progress.best_loss = row["validation_loss"]
+                        progress.stale = 0
+                    else:
+                        progress.stale += 1
+                events.emit(row)
+                for callback in self.callbacks:
+                    callback(row.copy())
+                profile.step()
+                interrupted = bool(
+                    mesh.world.all_reduce(
+                        torch.tensor(int(stop.is_set()), device=mesh.device)
+                    ).item()
+                )
+                early = bool(cfg.train.patience and progress.stale >= cfg.train.patience)
+                interval = cfg.run.checkpoint_every
+                if interrupted or (
+                    interval
+                    and (progress.step % interval == 0 or early or progress.step == cfg.train.steps)
+                ):
+                    store.save(progress.step, self.state(), cfg.run.asynchronous)
+                if interrupted or early:
+                    break
+            store.finish()
+            events.status(
+                "interrupted" if interrupted else "completed",
+                step=progress.step,
+                checkpoint=store.last_tag,
+                tokens=progress.tokens,
+                updates=self.optimizer.steps,
+            )
+            return progress
+        finally:
+            profile.close()
+
+    def close(self):
+        if self.reducer:
+            self.reducer.close()
+
+
+def train(cfg: Config, callbacks: tuple[Callback, ...] = ()) -> Progress:
+    """One torchrun worker. Failure exits the group so the supervisor can restart all peers."""
+    previous = torch.are_deterministic_algorithms_enabled()
+    if cfg.train.deterministic:
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.use_deterministic_algorithms(True)
+    try:
+        with Mesh.start(cfg.parallel, cfg.train.device) as mesh, stop_signals() as stop:
+            cfg = replace(cfg, parallel=mesh.config)
+            if mesh.rank == 0:
+                print(
+                    f"TitanTrain  parameters={cfg.model.parameters():,}  "
+                    f"world={mesh.world.size}  batch={cfg.batch_size}  "
+                    f"estimated_peak_bytes={estimate(cfg).total}",
+                    flush=True,
+                )
+            events = Events(cfg, mesh)
+            trainer = None
+            try:
+                with Checkpoints(
+                    Path(cfg.run.output) / "checkpoints", mesh, cfg.run.keep, cfg.run.s3
+                ) as store:
+                    trainer = Trainer(cfg, mesh, callbacks=callbacks)
+                    return trainer.fit(store, events, stop)
+            except (torch.OutOfMemoryError, MemoryError):
+                events.status("out_of_memory")
+                oom_report(mesh.device, Path(cfg.run.output))
+                raise
+            except BaseException as exc:
+                events.status("failed", error=type(exc).__name__)
+                raise
+            finally:
+                if trainer:
+                    trainer.close()
+                events.close()
+    finally:
+        torch.use_deterministic_algorithms(previous)

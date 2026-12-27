@@ -1,0 +1,17 @@
+[model]
+preset = "1m"
+context = 32
+[train]
+device = "cpu"
+steps = 4
+micro_batch = 2
+global_batch = 7
+evaluate_every = 2
+[parallel]
+dp = 2
+bucket_mb = 0.25
+sync = "async"
+validate_collectives = true
+[run]
+output = "runs/gloo"
+checkpoint_every = 2

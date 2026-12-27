@@ -103,10 +103,13 @@ def shard_axis(p: Tensor) -> int | None:
 
 
 @torch.no_grad()
-def sync_replicas(module: nn.Module, group: Group) -> None:
+def sync_replicas(module: nn.Module, group: Group, device: torch.device | None = None) -> None:
     for p in module.parameters():
         if getattr(p, "_tt_partial", False) and p.grad is not None:
-            group.all_reduce(p.grad)
+            work = p.grad.to(device) if device is not None else p.grad
+            group.all_reduce(work)
+            if work is not p.grad:
+                p.grad.copy_(work)
 
 
 @torch.no_grad()

@@ -1,0 +1,13 @@
+[model]
+preset = "1m"
+[parallel]
+pp = 2
+chunks = 2
+schedule = "interleaved"
+[train]
+global_batch = 16
+micro_batch = 2
+steps = 5
+[run]
+output = "runs/interleaved"
+checkpoint_every = 5

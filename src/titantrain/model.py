@@ -246,6 +246,19 @@ class DecoderStage(nn.Module):
             if name.endswith("bias"):
                 p.zero_()
 
+    def place(self, device: torch.device) -> None:
+        # PyTorch may create new Parameter objects across device types. Reapply layouts and ties.
+        metadata = {
+            name: (shard_axis(p), getattr(p, "_tt_partial", False))
+            for name, p in self.named_parameters(remove_duplicate=False)
+        }
+        self.to(device)
+        if self.cfg.tie_embeddings and self.embedding is not None and self.output is not None:
+            self.output.head.weight = self.embedding.tokens.weight
+        for name, p in self.named_parameters():
+            axis, partial = metadata[name]
+            mark(p, axis, partial=partial)
+
     def units(self) -> list[nn.Module]:
         return [
             unit

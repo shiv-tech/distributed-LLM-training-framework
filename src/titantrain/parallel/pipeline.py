@@ -138,7 +138,7 @@ def make_stages(cfg: Config, mesh: Mesh) -> nn.ModuleDict:
     p = mesh.config
     stages = nn.ModuleDict()
     for i in range(mesh.pp.index, p.pp * p.chunks, p.pp):
-        stages[str(i)] = DecoderStage(
+        stage = DecoderStage(
             cfg.model,
             mesh.tp,
             stage=i,
@@ -147,7 +147,11 @@ def make_stages(cfg: Config, mesh: Mesh) -> nn.ModuleDict:
             seed=cfg.train.seed,
             backend=cfg.train.kernel,
             recompute=cfg.train.recompute,
-        ).to(mesh.device)
+        )
+        # For stage 3, partition host weights before moving the owned slices to CUDA.
+        if p.zero != 3:
+            stage.place(mesh.device)
+        stages[str(i)] = stage
     return stages
 
 

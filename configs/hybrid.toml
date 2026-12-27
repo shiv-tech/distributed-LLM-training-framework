@@ -1,0 +1,22 @@
+# 8 ranks. The tensor dimension is contiguous in local rank order.
+[model]
+preset = "10m"
+heads = 8
+kv_heads = 2
+[parallel]
+dp = 2
+tp = 2
+pp = 2
+sequence = true
+zero = 2
+placement = "dpt"
+schedule = "1f1b"
+[train]
+steps = 50
+micro_batch = 2
+global_batch = 32
+warmup = 5
+[run]
+output = "runs/hybrid"
+checkpoint_every = 10
+resume = true

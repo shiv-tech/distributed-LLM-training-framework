@@ -1,0 +1,16 @@
+[model]
+preset = "1m"
+[parallel]
+dp = 2
+elastic = true
+zero = 3
+timeout_s = 120
+[train]
+steps = 20
+micro_batch = 2
+global_batch = 16
+warmup = 2
+[run]
+output = "runs/elastic"
+checkpoint_every = 4
+resume = true

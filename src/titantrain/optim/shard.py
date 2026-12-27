@@ -115,6 +115,9 @@ class ParameterShards:
         if stage.executor is not None:
             raise ValueError("stage already has a parameter executor")
         group = self.mesh.dp
+        for name, buf in stage.named_buffers():
+            parent, _, attr = name.rpartition(".")
+            setattr(stage.get_submodule(parent), attr, buf.to(self.mesh.device))
         target = torch.device("cpu") if self.mesh.config.parameter_cpu else self.mesh.device
         copies: dict[nn.Parameter, nn.Parameter] = {}
         for unit in stage.units():
