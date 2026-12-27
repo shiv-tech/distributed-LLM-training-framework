@@ -33,3 +33,23 @@ def test_manifests():
     pvc = yaml.safe_load(Path("deploy/kubernetes/runs-pvc.yaml").read_text())
     assert pvc["metadata"]["name"] == values["checkpointClaim"]
     assert pvc["spec"]["accessModes"] == ["ReadWriteMany"]
+
+
+def test_kubernetes_schemas():
+    yaml = pytest.importorskip("yaml")
+    schemas = pytest.importorskip("kubernetes_validate")
+    manifests = []
+    for path in sorted(Path("deploy/kubernetes").glob("*.yaml")):
+        manifests.extend(yaml.safe_load_all(path.read_text()))
+    resources = {obj["kind"]: obj for obj in manifests}
+    assert set(resources) == {"PersistentVolumeClaim", "Service", "Job"}
+    for obj in manifests:
+        schemas.validate(obj, "1.32.0", strict=True)
+    service, job = resources["Service"], resources["Job"]
+    template = job["spec"]["template"]
+    assert service["metadata"]["name"] == template["spec"]["subdomain"]
+    assert service["spec"]["selector"].items() <= template["metadata"]["labels"].items()
+    trainer = template["spec"]["containers"][0]
+    env = {var["name"]: var.get("value") for var in trainer["env"]}
+    assert env["TORCH_DISABLE_SHARE_RDZV_TCP_STORE"] == "1"
+    assert "--resume" in trainer["args"]

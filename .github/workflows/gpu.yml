@@ -8,7 +8,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, cuda]
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Verify preinstalled CUDA environment
         run: |
@@ -27,16 +27,21 @@ jobs:
           python -c 'import _titantrain_cuda'
           pytest -q -m cuda
           titantrain train -c configs/gpu.toml
+          titantrain verify runs/gpu/checkpoints --all
+          titantrain export runs/gpu/checkpoints runs/gpu/weights.pt
+          titantrain generate runs/gpu/weights.pt "A" --tokens 7
           bash scripts/benchmark.sh
+          titantrain bench training -c configs/gpu.toml --out runs/benchmarks/triton-training.json
           titantrain bench kernels --backend cublaslt --out runs/benchmarks/cublaslt.json
       - name: Prepare portable measurements
         run: |
+          python scripts/share_measurements.py runs/gpu/metrics.jsonl runs/reports/validation.json
           for report in runs/benchmarks/*.json; do
             if [[ "$report" != "runs/benchmarks/hardware.json" ]]; then
               python scripts/share_measurements.py "$report" "runs/reports/$(basename "$report")"
             fi
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: measurements
           path: runs/reports/*.json
