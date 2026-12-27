@@ -1,0 +1,78 @@
+{
+  "type": "profile",
+  "cpu_ops": {
+    "events": 11991,
+    "sum_us": 6585832.720703125,
+    "active_us": 2239549.64453125,
+    "span_us": 2520050.7197265625
+  },
+  "regions": {
+    "backward": {
+      "events": 3,
+      "sum_us": 937263.7724609375,
+      "active_us": 937263.7724609375,
+      "span_us": 1351772.873046875
+    },
+    "forward": {
+      "events": 3,
+      "sum_us": 1174387.0771484375,
+      "active_us": 1174387.0771484375,
+      "span_us": 2242118.7431640625
+    },
+    "input": {
+      "events": 3,
+      "sum_us": 39871.2802734375,
+      "active_us": 39871.2802734375,
+      "span_us": 2231450.1669921875
+    },
+    "optimizer": {
+      "events": 3,
+      "sum_us": 274943.3447265625,
+      "active_us": 274943.3447265625,
+      "span_us": 719811.5673828125
+    },
+    "synchronize": {
+      "events": 3,
+      "sum_us": 11314.384765625,
+      "active_us": 11314.384765625,
+      "span_us": 644827.615234375
+    }
+  },
+  "devices": [
+    {
+      "device": 0,
+      "activity": {
+        "events": 2951,
+        "sum_us": 295599.634765625,
+        "active_us": 295599.634765625,
+        "span_us": 2489784.84765625
+      },
+      "compute": {
+        "events": 2908,
+        "sum_us": 295446.5439453125,
+        "active_us": 295446.5439453125,
+        "span_us": 2478646.8466796875
+      },
+      "nccl": {
+        "events": 0,
+        "sum_us": 0,
+        "active_us": 0,
+        "span_us": 0
+      },
+      "copy": {
+        "events": 40,
+        "sum_us": 150.626953125,
+        "active_us": 150.626953125,
+        "span_us": 2489784.84765625
+      },
+      "memset": {
+        "events": 3,
+        "sum_us": 2.4638671875,
+        "active_us": 2.4638671875,
+        "span_us": 635525.9375
+      },
+      "compute_nccl_overlap_us": 0.0,
+      "nccl_overlap_fraction": null
+    }
+  ]
+}

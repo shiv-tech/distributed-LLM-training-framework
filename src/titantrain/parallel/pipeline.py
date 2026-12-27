@@ -12,6 +12,7 @@ from torch import Tensor, nn
 
 from ..config import Config
 from ..model import DecoderStage
+from ..monitor.trace import region
 from .comm import Pending
 from .schedule import Event as Event
 from .schedule import Schedule as Schedule
@@ -149,7 +150,7 @@ class Pipeline:
                         e.stage - 1, False, (tokens.size(0), seq, self.config.model.dim)
                     )
                     x.requires_grad_(train)
-                with torch.set_grad_enabled(train), context():
+                with region("forward"), torch.set_grad_enabled(train), context():
                     y = self.stages[str(e.stage)](x)
                     if final:
                         y = self.criterion(y, labels).sum()
@@ -164,11 +165,12 @@ class Pipeline:
                 if tick == last and last_backward is not None:
                     last_backward()
                 x, y = live.pop(key)
-                if final:
-                    (y * multiplier).backward()
-                else:
-                    grad = self._receive(e.stage, True, tuple(y.shape))
-                    y.backward(grad.to(y.dtype))
+                with region("backward"):
+                    if final:
+                        (y * multiplier).backward()
+                    else:
+                        grad = self._receive(e.stage, True, tuple(y.shape))
+                        y.backward(grad.to(y.dtype))
                 if not first:
                     assert x.grad is not None
                     receiver = Event(e.stage - 1, e.micro, True)

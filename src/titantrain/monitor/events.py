@@ -19,6 +19,7 @@ from ..planning import estimate_stages
 from ..provenance import provenance
 from ..runtime import hardware
 from .files import atomic_json as atomic_json
+from .trace import recording
 
 log = logging.getLogger(__name__)
 
@@ -229,6 +230,7 @@ class Profiler:
                 activities=activities, record_shapes=True, profile_memory=True, with_flops=True
             )
             self.session.start()
+            self._token = recording.set(True)
 
     def step(self):
         if self.session:
@@ -239,6 +241,7 @@ class Profiler:
 
     def close(self):
         if self.session:
-            self.session.stop()
-            self.session.export_chrome_trace(str(self.path))
-            self.session = None
+            session, self.session = self.session, None
+            recording.reset(self._token)
+            session.stop()
+            session.export_chrome_trace(str(self.path))

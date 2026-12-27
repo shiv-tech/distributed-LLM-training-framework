@@ -101,6 +101,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--elements", type=int, default=262144)
     p.add_argument("--host-size", type=int)
     p.add_argument("--out", type=Path)
+    p = commands.add_parser("trace", help="summarize PyTorch CPU/CUDA activity and NCCL overlap")
+    p.add_argument("path", type=Path, help="one rank's Chrome trace (.json or .json.gz)")
+    p.add_argument("--top", type=int, default=0, help="include names of the N longest operators")
+    p.add_argument("--out", type=Path)
     p = commands.add_parser("serve", help="run the optional observability and local job API")
     p.add_argument("--root", type=Path, default=Path("runs"))
     p.add_argument("--host", default="127.0.0.1")
@@ -281,6 +285,12 @@ def execute(args: argparse.Namespace) -> None:
         from .export import export
 
         print(export(args.directory, args.output, s3=args.s3))
+    elif cmd == "trace":
+        from .monitor.trace import read_trace
+
+        if args.out and args.out.resolve() == args.path.resolve():
+            raise ValueError("keep the source trace intact")
+        _print(read_trace(args.path, top=args.top), args.out)
     elif cmd == "serve":
         import uvicorn
 

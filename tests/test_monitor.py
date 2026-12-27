@@ -156,3 +156,22 @@ def test_profiler(tmp_path):
         profiler.close()
     trace = json.loads((tmp_path / "rank-0.trace.json").read_text(encoding="utf-8"))
     assert any(e.get("name") == "aten::square" for e in trace["traceEvents"])
+
+
+def test_profiled_training_regions(tmp_path):
+    from titantrain.config import ModelConfig, TrainConfig
+    from titantrain.monitor.trace import read_trace, recording
+    from titantrain.trainer import train
+
+    cfg = Config(
+        model=ModelConfig(64, 8, 16, 2, 4, 1, 32),
+        train=TrainConfig(steps=2, device="cpu", evaluate_every=1, eval_batches=1),
+        run=RunConfig(str(tmp_path), profile_steps=1),
+    )
+    train(cfg)
+    assert not recording.get()
+    data = read_trace(tmp_path / "rank-0.trace.json")
+    assert data["cpu_ops"]["events"] and not data["devices"]
+    for name in ("optimizer", "input", "backward", "validation", "synchronize"):
+        assert data["regions"][name]["events"] == 1
+    assert data["regions"]["forward"]["events"] == 2

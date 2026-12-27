@@ -18,7 +18,7 @@ data = ["pyarrow>=18", "tokenizers>=0.21", "sentencepiece>=0.2", "datasets>=3.5"
 storage = ["boto3>=1.36"]
 monitor = ["nvidia-ml-py>=12", "prometheus-client>=0.21", "tensorboard>=2.19",
            "mlflow-skinny>=3.1", "opentelemetry-sdk>=1.30", "opentelemetry-exporter-otlp-proto-http>=1.30"]
-server = ["fastapi>=0.115,<1", "uvicorn>=0.34", "psycopg[binary]>=3.2,<4", "httpx>=0.28"]
+server = ["fastapi>=0.115,<1", "pydantic>=2.7,<3", "uvicorn>=0.34", "psycopg[binary]>=3.2,<4", "httpx>=0.28"]
 native = ["cmake>=3.26", "ninja>=1.11", "pybind11>=2.13"]
 
 [project.urls]

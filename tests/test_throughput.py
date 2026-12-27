@@ -39,6 +39,20 @@ def _config(output):
     )
 
 
+def test_deterministic_policy_restores_runtime_on_failure(monkeypatch, tmp_path):
+    key = "CUBLAS_WORKSPACE_CONFIG"
+    monkeypatch.delenv(key, raising=False)
+    cfg = _config(tmp_path)
+    with pytest.raises(RuntimeError), execution_policy(cfg):
+        assert os.environ[key] == ":4096:8"
+        raise RuntimeError("interrupted")
+    assert key not in os.environ
+    monkeypatch.setenv(key, ":16:8")
+    with execution_policy(cfg):
+        assert os.environ[key] == ":16:8"
+    assert os.environ[key] == ":16:8"
+
+
 def test_training_cli_and_measurement_rules(tmp_path):
     cmd = [
         "bench",

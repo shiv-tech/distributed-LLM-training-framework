@@ -25,6 +25,7 @@ from .data.identity import input_identity
 from .data.loader import Batch, BatchSource
 from .monitor.events import Events, Profiler
 from .monitor.files import atomic_json
+from .monitor.trace import region
 from .optim.engine import Optimizer
 from .optim.precision import LossScaler, autocast, precision_dtype
 from .optim.shard import ParameterShards
@@ -267,17 +268,19 @@ class Trainer:
             last_backward=self.reducer.arm if self.reducer else None,
             context=self._context,
         )
-        if self.reducer:
-            self.reducer.finish()
-        sync_replicas(self.stages, mesh.tp, mesh.device)
-        self.pipeline.sync_tied_gradients()
-        mean = mesh.dp.all_reduce(subtotal) / valid
-        grads = self.optimizer.prepare()
-        ok, norm = self.scaler.unscale_and_clip(grads, mesh, t.clip, mean)
-        if ok:
-            self.optimizer.step(lr)
-        else:
-            self.progress.overflows += 1
+        with region("synchronize"):
+            if self.reducer:
+                self.reducer.finish()
+            sync_replicas(self.stages, mesh.tp, mesh.device)
+            self.pipeline.sync_tied_gradients()
+            mean = mesh.dp.all_reduce(subtotal) / valid
+            grads = self.optimizer.prepare()
+        with region("optimizer"):
+            ok, norm = self.scaler.unscale_and_clip(grads, mesh, t.clip, mean)
+            if ok:
+                self.optimizer.step(lr)
+            else:
+                self.progress.overflows += 1
         self.progress.step += 1
         self.progress.tokens += valid
         self.progress.cursor += batch.consumed
@@ -355,7 +358,8 @@ class Trainer:
         try:
             while progress.step < cfg.train.steps:
                 tick = time.perf_counter()
-                batch = source.next()
+                with region("input"):
+                    batch = source.next()
                 load_seconds = time.perf_counter() - tick
                 row = self.step(batch)
                 row.update(data_seconds=load_seconds, first_sample=batch.ids[0])
@@ -367,7 +371,8 @@ class Trainer:
                         memory_error_fraction=(events.plan.total - peak) / peak if peak else None,
                     )
                 if cfg.train.evaluate_every and progress.step % cfg.train.evaluate_every == 0:
-                    row.update(self.evaluate())
+                    with region("validation"):
+                        row.update(self.evaluate())
                     if row["validation_loss"] < progress.best_loss:
                         progress.best_loss = row["validation_loss"]
                         progress.stale = 0
@@ -419,12 +424,15 @@ def execution_policy(cfg: Config) -> Iterator[None]:
     """Apply the same determinism policy to the CLI's training and measurement paths."""
     previous = torch.are_deterministic_algorithms_enabled()
     warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
-    if cfg.train.deterministic:
-        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-        torch.use_deterministic_algorithms(True)
+    added_workspace = cfg.train.deterministic and "CUBLAS_WORKSPACE_CONFIG" not in os.environ
     try:
+        if cfg.train.deterministic:
+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+            torch.use_deterministic_algorithms(True)
         yield
     finally:
+        if added_workspace:
+            os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
         torch.use_deterministic_algorithms(previous, warn_only=warn_only)
 
 

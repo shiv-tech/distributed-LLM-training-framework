@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import time
+from pathlib import Path
 
 import pytest
 
@@ -42,6 +43,29 @@ def test_tail_and_guards(tmp_path):
     reg.create("job", "debug")
     reg.set("job", "completed", 0)
     assert reg.get("job") == ("debug", "completed", 0)
+
+
+def test_rank_profile_has_no_symbol_names_or_arguments(tmp_path):
+    run = tmp_path / "trace"
+    atomic_json(run / "status.json", {"state": "completed"})
+    profile = json.loads(Path("docs/results/gpu-profile.json").read_bytes())
+    path = run / "rank-1.profile.json"
+    profile["regions"]["private"] = profile["regions"]["forward"]
+    profile["top_cpu_ops"] = [{"name": "private"}]
+    profile["devices"][0]["top_kernels"] = [{"name": "private"}]
+    atomic_json(path, profile)
+    client = TestClient(create_app(tmp_path))
+    url = "/api/runs/trace?rank=1"
+    assert client.get("/api/runs/trace").json()["trace"] is None
+    assert client.get("/api/runs/trace?rank=-1").status_code == 422
+    result = client.get(url).json()["trace"]
+    assert result["devices"][0]["compute"]["events"] > 0
+    assert "private" not in json.dumps(result)
+    profile["devices"][0]["nccl_overlap_fraction"] = 2
+    atomic_json(path, profile)
+    assert client.get(url).json()["trace"] is None
+    path.write_bytes(b"x" * (256 * 1024 + 1))
+    assert client.get(url).json()["trace"] is None
 
 
 def test_read_only(tmp_path, monkeypatch):
