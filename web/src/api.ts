@@ -8,6 +8,8 @@ export type Sample = {
   grad_norm: number | null;
   grad_buckets?: number;
   grad_buckets_in_backward?: number;
+  graph_replays?: number;
+  eager_microbatches?: number;
   loss_scale: number;
   skipped: boolean;
   step_seconds: number;

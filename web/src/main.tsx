@@ -430,6 +430,14 @@ function Resources({
       number(last.grad_buckets_in_backward) + " / " + number(last.grad_buckets),
     ]);
   }
+  if (last.graph_replays != null && last.eager_microbatches != null) {
+    activity.push([
+      "Microbatches replayed",
+      number(last.graph_replays) +
+        " / " +
+        number(last.graph_replays + last.eager_microbatches),
+    ]);
+  }
   const capacity: [string, string][] = [
     ["Stage estimate", memory(estimate)],
     ["Measured GPU peak", memory(last.peak_allocated)],
@@ -539,12 +547,30 @@ function Resources({
 }
 
 function download(name: string, rows: Sample[]) {
-  const keys = Array.from(
-    new Set(rows.flatMap((row) => Object.keys(row))),
-  ) as (keyof Sample)[];
+  // Local live logs can include text, nested metadata and extra callback fields.
+  // Keep the CSV rectangular and restrict it to scalar measurements.
+  const columns = new Set<keyof Sample>();
+  for (const row of rows) {
+    for (const [key, value] of Object.entries(row)) {
+      if (
+        /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) &&
+        (value == null || typeof value === "boolean" || Number.isFinite(value))
+      ) {
+        columns.add(key as keyof Sample);
+      }
+    }
+  }
+  const keys = Array.from(columns);
   const csv = [
     keys.join(","),
-    ...rows.map((r) => keys.map((k) => r[k] ?? "").join(",")),
+    ...rows.map((r) =>
+      keys
+        .map((k) => {
+          const v = r[k];
+          return typeof v === "boolean" || Number.isFinite(v) ? v : "";
+        })
+        .join(","),
+    ),
   ].join("\n");
   saveFile(name + "-metrics.csv", csv, "text/csv");
 }

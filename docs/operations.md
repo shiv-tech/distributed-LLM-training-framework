@@ -64,7 +64,9 @@ The launcher passes a c10d rendezvous ID and endpoint. Each agent creates one pr
 
 `metrics.jsonl` belongs to rank zero. `rank-N.jsonl` belongs to each additional rank. The trainer writes `environment-N.json`, `config.json`, `inputs.json`, `plan.json` and `status.json`. `TITANTRAIN_REVISION` overrides Git revision discovery for builds without a .git directory. Protect these files as operational metadata. They may contain file paths, user-defined tracker addresses, device IDs, hostnames and interface details.
 
-The console displays up to 5,000 recent steps for the selected worker. It refreshes every five seconds. Select **Resources** to compare stage memory, communication payload and receive wait. The worker dropdown changes the loaded metrics and the CSV export. **Topology** shows the rank coordinates and the decoder shape. **Checkpoints** reads local publication manifests. A displayed manifest is not a deep integrity check. Use `titantrain verify` for that. The pipeline simulator uses unit-duration event slots and never reports hardware throughput.
+The console displays up to 5,000 recent steps for the selected worker. It refreshes every five seconds. Select **Resources** to compare stage memory, communication payload and receive wait. The worker dropdown changes the loaded metrics and the CSV export. CSV files contain numeric and boolean measurements with identifier-style column names. Missing values and text in numeric columns appear as empty cells.
+
+**Topology** shows the rank coordinates and the decoder shape. **Checkpoints** reads local publication manifests. Use `titantrain verify` to check shard integrity. The pipeline simulator uses unit-duration event slots and never reports hardware throughput.
 
 ![Two-worker CPU resource view for rank one](assets/resources.png)
 

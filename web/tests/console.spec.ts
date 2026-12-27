@@ -239,9 +239,32 @@ if (process.env.TITANTRAIN_TEST_GPU_PROFILE) {
   });
 }
 
+if (process.env.TITANTRAIN_TEST_GRAPH) {
+  test("show actual CUDA Graph microbatch counts", async ({ page }) => {
+    await page.goto("/#run/graph");
+    await page.getByRole("button", { name: "Resources" }).click();
+    await expect(page.getByText("Rank 0 · Step 6")).toBeVisible();
+    await expect(
+      page.locator("dt", { hasText: "Microbatches replayed" }).locator("+ dd"),
+    ).toHaveText("1 / 1");
+  });
+}
+
 test("select a distributed worker and inspect its real counters", async ({
   page,
 }) => {
+  await page.route("**/api/runs/gloo/metrics?*", async (route) => {
+    const response = await route.fetch();
+    const rows = await response.json();
+    // Extra callback fields must not turn into CSV columns or line breaks.
+    for (const row of rows) {
+      row.note = "comment,\nnext line";
+      row["=A1"] = row.step;
+      row.detail = ["one", "two"];
+      row.annotation = row.step === 1 ? null : "=A1";
+    }
+    await route.fulfill({ response, json: rows });
+  });
   await page.goto("/#run/gloo");
   await page.getByRole("button", { name: "Resources" }).click();
   const picker = page.getByRole("combobox", { name: "Worker rank" });
@@ -262,6 +285,12 @@ test("select a distributed worker and inspect its real counters", async ({
   for await (const part of await file.createReadStream()) chunks.push(part);
   const [header, ...data] = Buffer.concat(chunks).toString().trim().split("\n");
   const index = header.split(",").indexOf("rank");
+  expect(header.split(",")).toContain("annotation");
+  expect(header).not.toMatch(/note|=A1|detail/);
+  expect(data.join("")).not.toContain("=A1");
+  expect(
+    data.every((line) => line.split(",").length === header.split(",").length),
+  ).toBeTruthy();
   expect(index).toBeGreaterThanOrEqual(0);
   expect(data).toHaveLength(4);
   expect(data.every((line) => line.split(",")[index] === "1")).toBeTruthy();

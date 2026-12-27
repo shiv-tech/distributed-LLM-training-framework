@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   input: "Input",
   forward: "Forward",
   backward: "Backward",
+  cuda_graph: "CUDA Graph replay",
   synchronize: "Gradient sync",
   optimizer: "Optimizer",
   validation: "Validation",
