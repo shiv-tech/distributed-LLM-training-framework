@@ -74,6 +74,25 @@ def test_native(op):
     compare(op, "native", torch.float32, 1, 1)
 
 
+@pytest.mark.native
+@pytest.mark.parametrize("library", ["cublaslt", "cutlass"])
+def test_library_mm(library):
+    pytest.importorskip("_titantrain_cuda")
+    from titantrain.kernels.native import library_mm
+
+    a = torch.randn(41, 55, device="cuda")
+    b = torch.randn(55, 27, device="cuda")
+    with torch.cuda.stream(torch.cuda.Stream()):
+        torch.cuda.current_stream().wait_stream(torch.cuda.default_stream())
+        try:
+            actual = library_mm(a, b, library)
+        except ValueError as exc:
+            if "TITANTRAIN_CUBLASLT" in str(exc) or "CUTLASS_ROOT" in str(exc):
+                pytest.skip(str(exc))
+            raise
+        torch.testing.assert_close(actual, a @ b, atol=2e-4, rtol=2e-4)
+
+
 def test_cuda_runtime():
     engine = CopyEngine()
     x = torch.randn(3, 17)

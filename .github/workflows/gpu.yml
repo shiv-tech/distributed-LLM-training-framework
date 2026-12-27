@@ -18,13 +18,13 @@ jobs:
           pip install -e '.[dev,native]'
       - name: Compile and test
         run: |
-          cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF -DTITANTRAIN_CUDA=ON \
+          cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF -DTITANTRAIN_CUDA=ON -DTITANTRAIN_CUBLASLT=ON \
             -DCMAKE_CUDA_ARCHITECTURES=native -Dpybind11_DIR="$(python -m pybind11 --cmakedir)" \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           export PYTHONPATH="$PWD/build:${PYTHONPATH:-}"
           python -c 'import _titantrain_cuda'
-          pytest -q tests/test_gpu.py
+          pytest -q -m cuda
           titantrain train -c configs/gpu.toml
           bash scripts/benchmark.sh
       - uses: actions/upload-artifact@v4

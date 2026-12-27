@@ -38,6 +38,8 @@ markers = [
     "distributed: spawns local Gloo workers",
     "cuda: requires a CUDA device",
     "native: requires the compiled TitanTrain extension",
+    "interpreter: CPU arithmetic checks using the optional Triton interpreter",
+    "codegen: offline Triton PTX and cubin generation for a chosen SM",
     "integration: requires optional services or packages",
 ]
 

@@ -65,6 +65,8 @@ def _forward(
         mass = a * mass + tl.sum(p, 1)
         acc = acc * a[:, None] + tl.dot(p.to(v.dtype), v, input_precision="ieee")
         maximum = new_max
+    # Masked tail rows have no keys. Keep their arithmetic finite before the masked stores.
+    mass = tl.where(i < N, mass, 1.0)
     tl.store(Out + qo, acc / mass[:, None], qmask)
     tl.store(LSE + bh * N + i, maximum + tl.log(mass), i < N)
 
@@ -113,7 +115,7 @@ def _grad_q(
         k = tl.load(K + ko, mask, 0.0)
         v = tl.load(V + ko, mask, 0.0)
         z = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
-        p = tl.where(_valid(i, j, N, CAUSAL, WINDOW), tl.exp(z - lse[:, None]), 0.0)
+        p = tl.exp(tl.where(_valid(i, j, N, CAUSAL, WINDOW), z - lse[:, None], -1e30))
         dp = tl.dot(g, tl.trans(v), input_precision="ieee")
         ds = p * (dp - delta[:, None]) * SCALE
         dq += tl.dot(ds.to(k.dtype), k, input_precision="ieee")
@@ -167,7 +169,7 @@ def _grad_kv(
             lse = tl.load(LSE + bh * N + i, i < N, 0.0)
             delta = tl.load(Delta + bh * N + i, i < N, 0.0)
             z = tl.dot(q, tl.trans(k), input_precision="ieee") * SCALE
-            p = tl.where(_valid(i, j, N, CAUSAL, WINDOW), tl.exp(z - lse[:, None]), 0.0)
+            p = tl.exp(tl.where(_valid(i, j, N, CAUSAL, WINDOW), z - lse[:, None], -1e30))
             dv += tl.dot(tl.trans(p).to(g.dtype), g, input_precision="ieee")
             dp = tl.dot(g, tl.trans(v), input_precision="ieee")
             ds = p * (dp - delta[:, None]) * SCALE
