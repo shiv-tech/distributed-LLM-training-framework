@@ -1,0 +1,22 @@
+{
+  "version": "0.1.0",
+  "revision": "0061a73216e6fa4f92841620cbc120f3bfc5cd7f",
+  "source_sha256": "3ec86c5d903286cbdd6b8ddb5914a38cb4edfc8ff23d0cef297f32eb67b0af34",
+  "created": 1798368884.735865,
+  "restart_count": 0,
+  "coordinate": {
+    "d": 0,
+    "t": 0,
+    "p": 0
+  },
+  "rank": 0,
+  "local_rank": 0,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.9.1+cpu",
+    "cuda_runtime": null,
+    "nccl": null,
+    "gpus": []
+  }
+}

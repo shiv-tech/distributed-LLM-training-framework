@@ -6,15 +6,15 @@ TitanTrain is an MIT-licensed training framework for studying, testing and opera
 
 [Quick start](#quick-start) · [Architecture](docs/architecture.md) · [Experiment guide](docs/experiments.md) · [GPU kernels](docs/kernels.md) · [Recovery](docs/recovery.md) · [Operations](docs/operations.md) · [Validation](docs/validation.md)
 
-![TitanTrain run console showing measured loss, validation loss and throughput from a short CPU run](docs/assets/console.png)
+![TitanTrain report showing measured training loss, validation loss and throughput over 250 CPU updates](docs/assets/console.png)
 
-*The console shows a real 32-step synthetic run on CPU. Its measurements are specific to that run. The [pipeline simulator](#inspect-a-schedule) uses unit-duration operations and labels its output as simulated.*
+*The [offline report](#open-the-local-console) shows a 250-step CPU run on a small, repetitive text corpus. The six [recordings](examples/recordings) include measurements from the same desktop. The [pipeline simulator](#inspect-a-schedule) uses unit-duration operations and labels its output as simulated.*
 
 ## What has been verified
 
 | Check | Observed outcome |
 | --- | --- |
-| [Distributed updates](tests/test_trainer.py) | Eight CPU workers ran DP 2 × TP 2 × PP 2 under Gloo, with comparisons against a single-worker reference |
+| [Distributed updates](docs/validation.md#eight-worker-checkpoint-comparison) | An eight-worker Gloo run used DP 2 × TP 2 × PP 2 with sequence parallelism and ZeRO stage 2. All 156 stored weight tensors and 312 AdamW moment tensors matched a single-worker reference within tolerance |
 | [Recovery](docs/recovery.md) | A replacement worker restored training after an abrupt exit. A separate torchrun job grew from one worker to two and returned to one with the same global batch. CUDA allocation recovery also passed |
 | [CUDA training](docs/validation.md#gpu-training-and-numerical-precision) | A GTX 1650 completed 20 FP16 updates of the 1M decoder with Triton and four FP32 updates of the 10M decoder with CUDA C++ kernels. Both runs passed checkpoint verification |
 | [GPU kernels](docs/validation.md#operator-measurements-on-the-gtx-1650) | All 25 Triton operators and ten native CUDA operators have measured forward and backward comparisons. The reports include cases where PyTorch was faster |
@@ -51,6 +51,8 @@ titantrain export runs/gloo/checkpoints runs/gloo/weights.pt
 ```
 
 The Gloo example deliberately splits **seven** samples across two workers. Missing rows carry ignored targets. The engine divides the loss sum by the global number of valid next-token targets, including all microbatches. Repeating the command restores the latest complete checkpoint. Choose a fresh `run.output` for an independent experiment.
+
+For a complete CPU test of the hybrid layout, see [the eight-worker comparison](docs/recovery.md#compare-distributed-training-with-a-reference). The `titantrain compare` command checks every physical weight and optimizer moment from the distributed job against the dense checkpoint, including replicated and tied parameters.
 
 ### Plan GPU training
 
@@ -123,10 +125,11 @@ Visit [127.0.0.1:8123](http://127.0.0.1:8123). The default viewer is read-only. 
 
 The Resources tab shows rank-specific memory, communication, step time and [profile summaries](docs/kernels.md#reading-a-profile). To collect a profile and make it visible in the console, run `RUN_DIR=runs/profile-demo bash scripts/profile.sh torch`.
 
-For an [offline report](docs/operations.md#offline-reports), use the same build and select the recordings to include. Open the resulting HTML file directly in a browser to inspect charts, switch workers and download CSV files. The reader needs no server or network connection.
+To explore [six measured recordings](examples/recordings) before running your own jobs, use the same build and create an [offline report](docs/operations.md#offline-reports). Open the resulting HTML file directly in a browser to inspect charts, switch workers and download CSV files. The reader needs no server or network connection.
 
 ```bash
-titantrain report --root runs --run text --run gloo --ui web/dist --out training.html
+titantrain report --root examples/recordings --run text-cpu --run hybrid-cpu --run reference-cpu \
+  --run gpu-profile --run native-gpu --run gloo --ui web/dist --out training.html
 ```
 
 ## Test and measure

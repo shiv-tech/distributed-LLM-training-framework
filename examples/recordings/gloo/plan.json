@@ -1,0 +1,16 @@
+{
+  "parameters": 1066112,
+  "memory": {
+    "stage": 0,
+    "parameters": 4264448,
+    "gradients": 4264448,
+    "optimizer": 8528896,
+    "activations": 2260992,
+    "communication": 4264448,
+    "workspace": 1572864,
+    "host_states": 0,
+    "logical_payload_per_step": 4264448,
+    "estimated_peak": 25156096,
+    "unit": "bytes"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "parameters": 967808,
+  "stages": [
+    {
+      "stage": 0,
+      "parameters": 1263616,
+      "gradients": 1263616,
+      "optimizer": 1263616,
+      "activations": 1130496,
+      "communication": 1146880,
+      "workspace": 524288,
+      "host_states": 0,
+      "logical_payload_per_step": 2443264,
+      "blas_workspace": 0,
+      "estimated_peak": 6592512,
+      "unit": "bytes"
+    },
+    {
+      "stage": 1,
+      "parameters": 1264128,
+      "gradients": 1264128,
+      "optimizer": 1264128,
+      "activations": 565248,
+      "communication": 1147904,
+      "workspace": 786432,
+      "host_states": 0,
+      "logical_payload_per_step": 2443776,
+      "blas_workspace": 0,
+      "estimated_peak": 6291968,
+      "unit": "bytes"
+    }
+  ],
+  "memory": {
+    "stage": 0,
+    "parameters": 1263616,
+    "gradients": 1263616,
+    "optimizer": 1263616,
+    "activations": 1130496,
+    "communication": 1146880,
+    "workspace": 524288,
+    "host_states": 0,
+    "logical_payload_per_step": 2443264,
+    "blas_workspace": 0,
+    "estimated_peak": 6592512,
+    "unit": "bytes"
+  }
+}

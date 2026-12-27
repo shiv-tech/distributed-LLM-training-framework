@@ -208,6 +208,11 @@ header nav button[aria-current]::after,
   font-weight: 550;
   white-space: nowrap;
 }
+.report-header .brand {
+  border: 0;
+  font-size: clamp(16px, 4vw, 21px);
+  gap: 8px;
+}
 @media (max-width: 420px) {
   .toolbar .licenses span {
     display: none;
@@ -217,10 +222,7 @@ header nav button[aria-current]::after,
     padding: 0 5px;
   }
   .offline-label {
-    font-size: 11px;
-    white-space: normal;
-    line-height: 1.2;
-    max-width: 42px;
+    font-size: 12px;
   }
 }
 .sync {

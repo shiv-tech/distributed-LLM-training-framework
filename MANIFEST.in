@@ -2,6 +2,7 @@ include LICENSE README.md CONTRIBUTING.md SECURITY.md CMakeLists.txt compose.yam
 recursive-include configs *.toml
 recursive-include scripts *.sh *.py
 recursive-include examples *.py *.txt *.jsonl
+recursive-include examples/recordings *.json *.md
 recursive-include native *.hpp *.cpp *.cu
 recursive-include tests *.py
 recursive-include docs *.md *.png *.json *.csv

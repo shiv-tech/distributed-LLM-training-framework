@@ -10,11 +10,65 @@ from pathlib import Path
 import pytest
 
 from titantrain import provenance
-from titantrain.config import PRESETS, preset
+from titantrain.config import PRESETS, Config, preset
 from titantrain.kernels.reference import OPS
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "docs" / "results"
+
+
+def test_recorded_runs_and_hybrid_evidence():
+    recordings = ROOT / "examples" / "recordings"
+    expected = {
+        "text-cpu": (1, 250, 97893),
+        "hybrid-cpu": (8, 6, 2752),
+        "reference-cpu": (1, 6, 2752),
+        "gpu-profile": (1, 4, 1024),
+        "native-gpu": (1, 4, 4096),
+        "gloo": (2, 4, 896),
+    }
+
+    def read(path):
+        return [json.loads(line) for line in path.read_bytes().splitlines()]
+
+    for name, (workers, steps, tokens) in expected.items():
+        run = recordings / name
+        cfg = Config.load(run / "config.json")
+        assert cfg.parallel.world_size == workers and cfg.run.output == "runs/" + name
+        assert not (cfg.parallel.nvme_dir or cfg.run.s3 or cfg.run.otlp or cfg.train.weights)
+        assert json.loads((run / "plan.json").read_bytes())["parameters"] == cfg.model.parameters()
+        hardware = json.loads((run / "environment-0.json").read_bytes())["hardware"]
+        assert set(hardware) <= {"system", "python", "torch", "cuda_runtime", "nccl", "gpus"}
+        assert all(set(gpu) <= {"index", "name", "vram", "capability"} for gpu in hardware["gpus"])
+        status = json.loads((run / "status.json").read_bytes())
+        assert status["state"] == "completed" and status["tokens"] == tokens
+        for worker in range(workers):
+            rows = read(run / ("metrics.jsonl" if not worker else f"rank-{worker}.jsonl"))
+            assert [row["step"] for row in rows] == list(range(1, steps + 1))
+            assert all(row["rank"] == worker and not row["skipped"] for row in rows)
+            assert all(
+                value is None or type(value) in (bool, int, float)
+                for row in rows
+                for value in row.values()
+            )
+            assert sum(row["valid_tokens"] for row in rows) == rows[-1]["tokens"] == tokens
+            if name == "hybrid-cpu":
+                assert all(
+                    row["grad_buckets"] == row["grad_buckets_in_backward"] == 9 for row in rows
+                )
+    a = read(recordings / "hybrid-cpu" / "metrics.jsonl")
+    b = read(recordings / "reference-cpu" / "metrics.jsonl")
+    assert [v["cursor"] for v in a] == [v["cursor"] for v in b] == [15, 30, 43, 58, 73, 86]
+    assert max(abs(x["loss"] - y["loss"]) for x, y in zip(a, b, strict=True)) < 5e-7
+    assert max(abs(x["grad_norm"] - y["grad_norm"]) for x, y in zip(a, b, strict=True)) < 1.5e-5
+    assert [x.get("validation_loss") for x in a] == [y.get("validation_loss") for y in b]
+    result = json.loads((REPORTS / "hybrid-parity.json").read_bytes())
+    assert result["matched"] and result["world_size"] == 8 and result["tokens"] == a[-1]["tokens"]
+    assert result["parameters"] == 967808 and result["weights"]["tensors"] == 156
+    assert result["moments"]["tensors"] == 312
+    for key in ("weights", "moments"):
+        assert result[key]["outside_tolerance"] == 0 and result[key]["elements"] == 2527744
+        assert result[key]["rmse"] <= result[key]["max_abs_error"] <= result["atol"]
 
 
 def test_package_provenance(tmp_path, monkeypatch):
@@ -257,7 +311,11 @@ def test_preset_table():
 
 
 def test_relative_documentation_links():
-    for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md")]:
+    for doc in [
+        *ROOT.glob("*.md"),
+        *(ROOT / "docs").glob("*.md"),
+        *(ROOT / "examples").rglob("*.md"),
+    ]:
         content = doc.read_text(encoding="utf-8")
         for ref in re.findall(r"\]\(([^)]+)\)", content):
             if "://" in ref or ref.startswith("mailto:"):

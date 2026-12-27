@@ -1,0 +1,36 @@
+{
+  "type": "checkpoint_parity",
+  "matched": true,
+  "reference": "step-000000000006-1798368886596527706",
+  "candidate": "step-000000000006-1798368948112085684",
+  "parameters": 967808,
+  "batch": 15,
+  "step": 6,
+  "updates": 6,
+  "tokens": 2752,
+  "cursor": 86,
+  "world_size": 8,
+  "dp": 2,
+  "tp": 2,
+  "pp": 2,
+  "sequence": true,
+  "zero": 2,
+  "atol": 2e-05,
+  "rtol": 0.0002,
+  "weights": {
+    "tensors": 156,
+    "elements": 2527744,
+    "max_abs_error": 4.058005288243294e-06,
+    "worst": "rank 3 1.blocks.2.mlp.down.weight",
+    "rmse": 6.262212313498031e-09,
+    "outside_tolerance": 0
+  },
+  "moments": {
+    "tensors": 312,
+    "elements": 2527744,
+    "max_abs_error": 2.0489096641540527e-08,
+    "worst": "rank 0 0.embedding.tokens.weight m",
+    "rmse": 9.288566951957912e-10,
+    "outside_tolerance": 0
+  }
+}

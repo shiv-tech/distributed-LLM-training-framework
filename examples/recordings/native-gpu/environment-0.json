@@ -1,0 +1,32 @@
+{
+  "version": "0.1.0",
+  "revision": "8fbda5cb3cf74f08fbd965890ef66f14e7d48da8",
+  "source_sha256": "89e55c48da7e3037649407b71d2908fe865931ef22253845d8aa8ba1fadbd650",
+  "created": 1798367482.4407427,
+  "restart_count": 0,
+  "coordinate": {
+    "d": 0,
+    "t": 0,
+    "p": 0
+  },
+  "rank": 0,
+  "local_rank": 0,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce GTX 1650",
+        "capability": [
+          7,
+          5
+        ],
+        "vram": 4294639616
+      }
+    ]
+  }
+}

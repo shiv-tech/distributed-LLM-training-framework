@@ -58,6 +58,15 @@ jobs:
           titantrain verify runs/gloo/checkpoints --all
           titantrain export runs/gloo/checkpoints runs/gloo/weights.pt
           titantrain generate runs/gloo/weights.pt "A" --tokens 3
+      - name: Compare eight-way training against dense weights and AdamW moments
+        if: matrix.python == '3.12'
+        run: |
+          titantrain train -c configs/hybrid-cpu.toml --set parallel.dp=1 --set parallel.tp=1 \
+            --set parallel.pp=1 --set parallel.sequence=false --set parallel.zero=0 \
+            --set run.output=runs/reference-cpu
+          NPROC_PER_NODE=8 MAX_RESTARTS=0 bash scripts/launch.sh configs/hybrid-cpu.toml
+          titantrain verify runs/hybrid-cpu/checkpoints --all
+          titantrain compare runs/reference-cpu/checkpoints runs/hybrid-cpu/checkpoints
   integrations:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

@@ -855,7 +855,7 @@ function App() {
   };
   return (
     <>
-      <header>
+      <header className={archive ? "report-header" : undefined}>
         <button
           className="hamburger"
           aria-label="Toggle runs"

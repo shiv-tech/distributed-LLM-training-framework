@@ -23,6 +23,21 @@ The [browser tests](../web/tests/console.spec.ts) use actual training logs. The 
 
 ## Recorded measurements
 
+### Eight-worker checkpoint comparison
+
+The [hybrid CPU configuration](../configs/hybrid-cpu.toml) executed on eight Gloo workers with two data replicas, two tensor partitions, two pipeline stages, sequence parallelism, replicated multi-query keys and values, and ZeRO stage 2. Each worker ran the same six updates. The dataset had 43 synthetic sequences per epoch. Each epoch produced batches of 15, 15 and 13 sequences. Each sequence contributed 32 targets, for 86 examples and **2,752 valid targets** over two epochs.
+
+The [single-worker run](../examples/recordings/reference-cpu) used the same initialization, seed, optimizer and effective batches. Across six updates the maximum absolute difference in training loss was 4.77 × 10⁻⁷. The maximum gradient norm difference was 1.47 × 10⁻⁵. Both validation loss measurements agreed exactly. Both jobs published verified checkpoints at steps three and six. The distributed generation contained eight shards, totaling 20,498,308 bytes per generation.
+
+| [Final checkpoint comparison](results/hybrid-parity.json) | Saved tensors | Values checked | Maximum absolute error | RMSE | Outside tolerance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FP32 weights | 156 | 2,527,744 | 4.058 × 10⁻⁶ | 6.262 × 10⁻⁹ | 0 |
+| AdamW moments | 312 | 2,527,744 | 2.049 × 10⁻⁸ | 9.289 × 10⁻¹⁰ | 0 |
+
+The model has 967,808 unique parameters. The table counts all stored copies, including tied pipeline endpoints and replicated tensors. The [comparison procedure](recovery.md#compare-distributed-training-with-a-reference) used `atol=2e-5` and `rtol=2e-4`. Every [recorded rank](../examples/recordings/hybrid-cpu) launched all nine gradient buckets during the final backward event of every step. This count verifies launch ordering. A device trace is required to measure time spent in concurrent compute and communication.
+
+Both jobs used PyTorch 2.9.1+cpu under WSL2. The torchrun agent used the Linux fork start method with its run-path entry point and a preloaded CPU runtime to share library pages. Use the regular module launcher in the guide on hosts with sufficient memory. The measurements show numerical agreement on one physical machine. They provide no evidence of network or GPU scaling.
+
 ### GPU training and numerical precision
 
 The [FP16 training run](results/gpu.json) used [gpu.toml](../configs/gpu.toml), PyTorch 2.12.1+cu130, Triton 3.7.1, two sequences per batch and a 128-token context. The 1,066,112-parameter decoder completed 20 updates on synthetic data. It consumed 5,120 valid targets and skipped no updates. Validation loss fell from 7.6439 at step 5 to 7.5832 at step 20. Both checkpoint generations passed integrity verification. The final generation was consolidated and used for generation.

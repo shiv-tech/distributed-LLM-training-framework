@@ -71,6 +71,11 @@ test("read a standalone report and export worker data with the network disabled"
   ]);
   await page.setViewportSize({ width: 375, height: 812 });
   await verifyPlotWidths(page);
+  await expect(page.locator(".brand")).not.toHaveCSS("font-size", "0px");
+  await expect(page.getByText("Offline report")).toHaveCSS(
+    "white-space",
+    "nowrap",
+  );
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
@@ -83,6 +88,37 @@ test("read a standalone report and export worker data with the network disabled"
     notices.push(chunk);
   expect(Buffer.concat(notices).toString()).toContain("echarts/NOTICE");
   expect(errors).toEqual([]);
+});
+
+test("inspect the published eight-worker and CUDA recordings offline", async ({
+  page,
+}) => {
+  await page.context().setOffline(true);
+  await page.goto(
+    pathToFileURL(resolve("playwright-report/measured.html")).href +
+      "#run/hybrid-cpu",
+  );
+  await expect(page.getByRole("heading", { name: "hybrid-cpu" })).toBeVisible();
+  await expect(page.locator(".run-list button")).toHaveCount(6);
+  await page.getByRole("button", { name: "Resources" }).click();
+  const worker = page.getByRole("combobox", { name: "Worker rank" });
+  await expect(worker.locator("option")).toHaveCount(8);
+  await worker.selectOption("7");
+  await expect(page.getByText("Rank 7 · Step 6")).toBeVisible();
+  await expect(
+    page.getByText("Buckets launched during backward"),
+  ).toBeVisible();
+  await expect(page.getByText("9 / 9", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /gpu-profile/ }).click();
+  await page.getByRole("button", { name: "Resources" }).click();
+  await expect(
+    page.getByRole("heading", { name: "GPU activity" }),
+  ).toBeVisible();
+  await expect(page.getByText("Compute kernels")).toBeVisible();
+  await page.getByRole("button", { name: /Checkpoints/ }).click();
+  await expect(
+    page.getByText("No checkpoint metadata is included in this report."),
+  ).toBeVisible();
 });
 
 test("the built console ships its third-party notices", async ({ request }) => {

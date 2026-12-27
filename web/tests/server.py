@@ -87,6 +87,12 @@ def main():
             web / "dist",
             web / "playwright-report" / "recordings.html",
         )
+        write_report(
+            web.parent / "examples" / "recordings",
+            ["text-cpu", "hybrid-cpu", "reference-cpu", "gpu-profile", "native-gpu", "gloo"],
+            web / "dist",
+            web / "playwright-report" / "measured.html",
+        )
         uvicorn.run(
             create_app(root, ui=web / "dist"),
             host="127.0.0.1",
