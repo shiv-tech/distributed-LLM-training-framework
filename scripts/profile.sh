@@ -3,6 +3,16 @@ set -euo pipefail
 mkdir -p runs/profiles
 output=${RUN_DIR:-runs/profiles/${1:-systems}-$(date -u +%Y%m%d-%H%M%S)-$$}
 case "${1:-systems}" in
+  operators)
+    shift
+    mkdir -p "$output"
+    nsys profile --sample=none --cpuctxsw=none -t cuda,nvtx \
+      --capture-range=cudaProfilerApi --capture-range-end=stop \
+      --output "$output/operators" python scripts/profile_operators.py "$output" "$@"
+    nsys stats --report nvtx_sum,nvtx_kern_sum --format csv \
+      --output "$output/summary" "$output/operators.nsys-rep"
+    exec python scripts/trace_operators.py "$output"
+    ;;
   native)
     binary=${CUDA_TESTS:-build/cuda_tests}
     if [[ ! -x "$binary" ]]; then
@@ -29,5 +39,5 @@ case "${1:-systems}" in
       --set "run.output=$output" --set train.steps=4
     exec python -m titantrain trace "$output/rank-0.trace.json" --out "$output/rank-0.profile.json"
     ;;
-  *) echo "usage: profile.sh systems|compute|torch|native" >&2; exit 2 ;;
+  *) echo "usage: profile.sh systems|compute|torch|native|operators" >&2; exit 2 ;;
 esac

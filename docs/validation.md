@@ -162,6 +162,22 @@ titantrain bench kernels --backend triton --graph --ops add,rms_norm,gelu \
   --set train.device=cuda --warmup 5 --repeats 20 --out runs/gpu-graphs.json
 ```
 
+#### Operator launch trace
+
+On the same GTX 1650, Nsight Systems 2026.3.2 recorded three repetitions of 62 FP32 operator and backend combinations. The [fixture manifest](results/nsys-fixtures.json) lists the exact input shapes and software versions. The [capture script](../scripts/profile_operators.py) checked outputs and first-order gradients against PyTorch before starting collection. The two standalone library calls only exercise forward matrix multiplication.
+
+| Backend | Operations | Recorded calls | Kernel launches | Phases with no kernel |
+| --- | ---: | ---: | ---: | ---: |
+| `torch` | 25 | 150 | 600 | 3 |
+| `triton` | 25 | 150 | 261 | 1 |
+| `native` | 10 | 60 | 81 | 2 |
+| `cublaslt` | 1 | 3 | 3 | 0 |
+| `cutlass` | 1 | 3 | 3 | 0 |
+
+Each [CSV row](results/nsys-operators.csv) groups three calls to one phase of an operation. All 122 rows matched an independent query of the profiler database using the host thread, runtime call interval and CUDA correlation ID. The 366 annotated calls launched 948 kernels whose GPU durations sum to 4,409,213 ns. Six backward phases launched no kernels. A sum gradient, for example, can expand an existing tensor as a view.
+
+These counts exclude creation of the incoming gradient, memory copies and fills by the CUDA memset API. The machine was shared, the operations were small and some GPU work ran asynchronously. Neither launch counts nor summed kernel time establish a speed ranking. Use the [reproduction instructions](kernels.md#trace-individual-operator-launches) to collect a trace or the [record checks](../tests/test_operator_profile.py) to verify coverage and totals without a GPU.
+
 #### Native device trace
 
 Nsight Systems 2026.3.2 captured all seven C++ CUDA tests in one process. The [kernel summary](results/nsys-kern_sum.csv) contains 37 launches across 14 symbols. Their durations sum to 106,304 ns. The [memory times](results/nsys-mem_time_sum.csv) and [sizes](results/nsys-mem_size_sum.csv) show 34 host-to-device transfers, 34 device-to-host transfers and 12 fills. These are tiny correctness tests with no warmup. Their event times are unsuitable for ranking operators or predicting training speed.

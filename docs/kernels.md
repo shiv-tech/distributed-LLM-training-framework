@@ -178,6 +178,24 @@ python scripts/compare_runs.py runs/eager.json runs/replay.json
 
 Short final microbatches run eagerly with their original masks. Inspect `graph_replays` and `eager_microbatches` in the step log. The benchmark reports `mixed` when the measurement window uses both paths. Capture costs time and its memory pool can increase peak allocation. Include warmup steps to measure steady-state throughput and inspect the reported allocation before raising batch size. Changes to parameter or buffer storage invalidate the graph. See [PyTorch CUDA Graph semantics](https://docs.pytorch.org/docs/main/notes/cuda.html#cuda-graphs) and [restart, gradient and RNG tests](../tests/test_training_graph.py).
 
+## Trace individual operator launches
+
+See the [GTX 1650 trace](validation.md#operator-launch-trace) for measured launch counts and durations across five backends.
+
+To attribute launches to each forward or backward call, install Nsight Systems on the CUDA host and run these commands from the repository root. The second example requires the optional native extension built with both library backends.
+
+```bash
+RUN_DIR=runs/trace-triton bash scripts/profile.sh operators --backends torch triton
+RUN_DIR=runs/trace-all bash scripts/profile.sh operators \
+  --backends torch triton native cublaslt cutlass --rows 37 --width 58 --repeats 3
+```
+
+[The capture driver](../scripts/profile_operators.py) checks FP32 outputs and first-order gradients against PyTorch before enabling the profiler. The library matrix multiplications are forward only. Each call uses the same input shapes and values as `bench kernels`. An NVTX range surrounds the forward pass and another surrounds the gradient computation. The driver creates upstream gradients between the ranges and [runs backward on the calling thread](https://docs.pytorch.org/docs/2.12/generated/torch.autograd.grad_mode.set_multithreading_enabled.html) to preserve attribution.
+
+The directory contains `fixtures.json` with the tested shapes and software versions, the `operators.nsys-rep` timeline, two Nsight CSV reports and `operator-profile.csv`. To regenerate the last file from the summaries, run `python scripts/trace_operators.py runs/trace-all`. The [reader](../scripts/trace_operators.py) checks NVTX counts before grouping kernel launches. Keep the raw trace on a trusted system. It can contain machine details and local paths.
+
+Each CSV row sums all repetitions. `host_range_ns` measures the annotated CPU range. `kernel_sum_ns` sums the GPU durations of kernels launched in that range. These times can overlap each other or extend beyond the end of the CPU range, as described in the [Nsight Systems analysis guide](https://docs.nvidia.com/nsight-systems/AnalysisGuide/index.html). A blank kernel duration means no kernel was attributed to the range. For example, a gradient can reuse its input storage. The table excludes copy engines and memset operations. Use `bench kernels` separately for unprofiled comparisons.
+
 ## Reading a profile
 
 For device-level profiling, see the [Nsight Systems CLI guide](https://docs.nvidia.com/nsight-systems/UserGuide/) and [Nsight Compute platform notes](https://docs.nvidia.com/nsight-compute/ReleaseNotes/index.html). Nsight Compute access to GPU counters depends on host permissions. The `native` script mode traces the C++ CUDA tests and uses Nsight Systems to produce three CSV summaries without CPU sampling or context-switch collection. See the [captured native trace](validation.md#native-device-trace).

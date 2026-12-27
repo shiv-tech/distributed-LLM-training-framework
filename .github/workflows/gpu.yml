@@ -46,7 +46,18 @@ jobs:
           done
           python scripts/compare_runs.py runs/reports/triton-training.json runs/reports/triton-graph-training.json \
             > runs/reports/graph-comparison.json
+      - name: Trace operator launches when Nsight Systems is installed
+        run: |
+          if command -v nsys >/dev/null; then
+            export PYTHONPATH="$PWD/build:${PYTHONPATH:-}"
+            export RUN_DIR=runs/profiles/operators
+            bash scripts/profile.sh operators --backends torch triton native cublaslt
+            cp "$RUN_DIR/operator-profile.csv" runs/reports/
+            cp "$RUN_DIR/fixtures.json" runs/reports/operator-fixtures.json
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: measurements
-          path: runs/reports/*.json
+          path: |
+            runs/reports/*.json
+            runs/reports/*.csv
