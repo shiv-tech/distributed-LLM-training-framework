@@ -56,3 +56,7 @@ ignore_missing_imports = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 files = ["src/titantrain"]
+
+[tool.ruff.lint.per-file-ignores]
+# Keep static branches in Triton IR explicit. Both branches need not type-check together.
+"src/titantrain/kernels/triton_ops.py" = ["SIM108"]

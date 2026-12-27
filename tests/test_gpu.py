@@ -1,0 +1,121 @@
+"""Checks for real CUDA execution. No CPU fallback satisfies these tests."""
+
+import importlib.util
+
+import pytest
+import torch
+
+from titantrain.benchmark import case, tolerances
+from titantrain.kernels.api import run
+from titantrain.kernels.reference import OPS, attention
+from titantrain.runtime import CopyEngine, CudaReplay, TensorSpec, Workspace, memory_stats
+
+pytestmark = [
+    pytest.mark.cuda,
+    pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
+]
+TRITON = pytest.mark.skipif(importlib.util.find_spec("triton") is None, reason="requires Triton")
+
+
+def compare(op, backend, dtype, rows, width):
+    inputs, options = case(op, torch.device("cuda"), dtype, rows, width)
+    floats = [x.requires_grad_() for x in inputs if x.is_floating_point()]
+    expected = run(op, *inputs, **options)
+    actual = run(op, *inputs, backend=backend, **options)
+    atol, rtol = tolerances(dtype, op)
+    torch.testing.assert_close(actual, expected, atol=atol, rtol=rtol)
+    torch.manual_seed(27)
+    grad = torch.randn_like(expected)
+    wanted = torch.autograd.grad(expected, floats, grad)
+    result = torch.autograd.grad(actual, floats, grad)
+    for dx, ref in zip(result, wanted, strict=True):
+        torch.testing.assert_close(dx, ref, atol=atol * 2, rtol=rtol * 2)
+
+
+@TRITON
+@pytest.mark.parametrize("op", OPS)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_triton(op, dtype):
+    if dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported(including_emulation=False):
+        pytest.skip("no hardware BF16")
+    compare(op, "triton", dtype, 37, 58)
+    if dtype == torch.float32:
+        compare(op, "triton", dtype, 1, 1)
+
+
+@TRITON
+@pytest.mark.parametrize(
+    ("s", "h", "g", "d", "window"), [(1, 1, 1, 16, 1), (65, 6, 2, 32, 9), (71, 4, 1, 80, 0)]
+)
+def test_noncontiguous_attention(s, h, g, d, window):
+    q, k, v = [
+        torch.randn(1, s, heads, d, device="cuda", requires_grad=True).transpose(1, 2)
+        for heads in (h, g, g)
+    ]
+    expected = attention(q, k, v, window)
+    actual = run("tiled_attention", q, k, v, window=window, backend="triton")
+    torch.testing.assert_close(actual, expected, atol=3e-5, rtol=3e-5)
+    grad = torch.randn_like(expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, (q, k, v), grad),
+        torch.autograd.grad(expected, (q, k, v), grad),
+        atol=5e-5,
+        rtol=5e-5,
+    )
+
+
+@pytest.mark.native
+@pytest.mark.parametrize(
+    "op", ["add", "mul", "relu", "silu", "sum", "transpose", "matmul", "bmm", "rms_norm"]
+)
+def test_native(op):
+    pytest.importorskip("_titantrain_cuda")
+    compare(op, "native", torch.float32, 41, 55)
+    compare(op, "native", torch.float32, 1, 1)
+
+
+def test_cuda_runtime():
+    engine = CopyEngine()
+    x = torch.randn(3, 17)
+    dev = torch.device("cuda", 0)
+    y = engine.submit(x, dev).wait()
+    torch.testing.assert_close(engine.submit(y, torch.device("cpu")).wait(), x)
+    pool = Workspace(65536)
+    with pool.lease(TensorSpec.of(y)) as scratch:
+        scratch.copy_(y)
+    other = torch.cuda.Stream()
+    with torch.cuda.stream(other), pool.lease(TensorSpec.of(y)) as scratch:
+        torch.testing.assert_close(scratch, y)
+    graph = CudaReplay(lambda t: t.sin() + t, y)
+    z = torch.randn_like(y)
+    torch.testing.assert_close(graph(z), z.sin() + z)
+    assert memory_stats(dev)["peak_allocated"] > 0
+    if torch.cuda.device_count() > 1:
+        torch.testing.assert_close(engine.submit(y, torch.device("cuda", 1)).wait().cpu(), x)
+
+
+@TRITON
+def test_fused_adamw():
+    from titantrain.optim.engine import update
+
+    expected = torch.nn.Parameter(torch.randn(1033, device="cuda"))
+    actual = expected.detach().clone()
+    optimizer = torch.optim.AdamW([expected], lr=0.002, weight_decay=0.1)
+    state = {}
+    for i in range(1, 9):
+        grad = torch.randn_like(expected)
+        expected.grad = grad.clone()
+        optimizer.step()
+        update(actual, grad, state, kind="adamw", step=i, lr=0.002, decay=0.1, fused=True)
+        torch.testing.assert_close(actual, expected, rtol=2e-5, atol=2e-6)
+
+
+@TRITON
+def test_invalid_inputs():
+    x = torch.randn(2, 3, device="cuda")
+    with pytest.raises(ValueError):
+        run("embedding", x, torch.tensor([-1], device=x.device), backend="triton")
+    with pytest.raises(ValueError):
+        run("rms_norm", x, torch.ones(4, device=x.device), backend="triton")
+    with pytest.raises(ValueError):
+        run("matmul", x, x, backend="triton")
