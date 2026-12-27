@@ -33,6 +33,7 @@ def test_schedule(pp, m, mode, chunks):
 
 
 def _pipeline(mesh):
+    mesh.prime_channels()
     cfg = Config(model=ModelConfig(64, 6, 16, 4, 4, 2, 32, bias=True), parallel=mesh.config)
     model = Transformer(cfg.model)
     stages = make_stages(cfg, mesh)

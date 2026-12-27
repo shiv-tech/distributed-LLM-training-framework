@@ -203,7 +203,7 @@ def communication(
 def precision(cfg: Config, mesh: Mesh, steps: int = 5) -> dict[str, Any]:
     if mesh.world.size != 1 or steps < 1:
         raise ValueError("precision comparison uses one worker and at least one step")
-    outputs = []
+    outputs: list[dict[str, Any]] = []
     reference: Tensor | None = None
     for name in ("fp32", "fp16", "bf16"):
         if name == "fp16" and mesh.device.type != "cuda":

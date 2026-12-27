@@ -89,7 +89,7 @@ def estimate(cfg: Config, micro_batch: int | None = None) -> Estimate:
         grad = weights
         states = 0 if t.optimizer == "sgd" else 8 * math.ceil(count / (p.dp if p.zero else 1))
         host = 0
-        if p.optimizer_cpu or p.parameter_cpu:
+        if p.host_optimizer:
             host += states
             states = 0
         if p.parameter_cpu:
@@ -151,7 +151,7 @@ def recommend(cfg: Config, world: int, vram: int, local_gpus: int, limit: int = 
     """Enumerate feasible factorizations. Prefer intra-host TP, low transfer volume and fewer bubbles."""
     if min(world, vram, local_gpus, limit) <= 0 or world % local_gpus:
         raise ValueError("world must be divisible by a positive local GPU count")
-    choices = []
+    choices: list[dict] = []
     for tp in range(1, world + 1):
         if world % tp or (tp <= local_gpus and local_gpus % tp):
             continue

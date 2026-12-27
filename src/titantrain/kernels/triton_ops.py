@@ -551,7 +551,7 @@ def dispatch(name, inputs, options):
         if name == "causal_mask" and x.ndim < 2:
             raise ValueError("mask needs a matrix")
         p = options.get("p", 0.5)
-        if name == "dropout" and (y.dtype != torch.bool or not 0 <= p < 1):
+        if name == "dropout" and (y is None or y.dtype != torch.bool or not 0 <= p < 1):
             raise ValueError("expected a boolean dropout mask and p in [0,1)")
         return _Point.apply(x, y, POINTS.index(name), p, options.get("window", 0))
     if name == "rope":
@@ -594,7 +594,8 @@ def dispatch(name, inputs, options):
         labels = args[1] if mode == 2 else None
         ignore = options.get("ignore_index", -100)
         if mode == 2 and (
-            labels.shape != x.shape[:-1]
+            labels is None
+            or labels.shape != x.shape[:-1]
             or labels.dtype != torch.long
             or bool(((labels != ignore) & ((labels < 0) | (labels >= n))).any())
         ):

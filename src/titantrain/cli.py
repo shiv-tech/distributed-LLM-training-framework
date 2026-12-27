@@ -206,7 +206,7 @@ def execute(args: argparse.Namespace) -> None:
         else:
             _bench(cfg, args)
     elif cmd == "simulate":
-        from .parallel.pipeline import plan
+        from .parallel.schedule import plan
 
         print(plan(args.pp, args.microbatches, args.schedule, args.chunks).render())
     elif cmd in {"bpe", "tokenize"}:

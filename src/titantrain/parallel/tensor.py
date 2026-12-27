@@ -94,8 +94,7 @@ def scatter(x: Tensor, group: Group, dim: int = -1) -> Tensor:
 def mark(p: nn.Parameter | None, axis: int | None = None, *, partial: bool = False) -> None:
     """Record the logical weight layout and whether replicated gradients need a sum."""
     if p is not None:
-        p._tt_axis = axis  # type: ignore[attr-defined]
-        p._tt_partial = partial  # type: ignore[attr-defined]
+        vars(p).update(_tt_axis=axis, _tt_partial=partial)
 
 
 def shard_axis(p: Tensor) -> int | None:

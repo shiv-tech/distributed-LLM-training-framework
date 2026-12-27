@@ -38,7 +38,8 @@ class CheckpointError(RuntimeError):
 
 
 def random_state(device: torch.device) -> dict[str, Any]:
-    name, keys, pos, gauss, cached = np.random.get_state()
+    rng: Any = np.random.get_state()
+    name, keys, pos, gauss, cached = rng
     return {
         "python": random.getstate(),
         "numpy": (name, keys.tolist(), pos, gauss, cached),
@@ -263,7 +264,7 @@ class Checkpoints:
                     raise CheckpointError("checkpoints require shared storage or an S3 mirror")
                 _retry(lambda: _durable(path, lambda f: f.write(raw)))
                 if self.mirror:
-                    _retry(lambda: self.mirror.upload(tag, path))
+                    _retry(lambda mirror=self.mirror: mirror.upload(tag, path))
             except Exception:
                 logger.exception("could not publish generation %s", tag)
                 published = False
@@ -283,13 +284,13 @@ class Checkpoints:
             if TAG.fullmatch(p.parent.name) and not p.parent.is_symlink()
         }
         if self.mirror:
-            tags.update(_retry(lambda: list(self.mirror.manifests())))
+            tags.update(_retry(lambda mirror=self.mirror: list(mirror.manifests())))
         return sorted(tags, reverse=True)
 
     def _manifest(self, tag: str) -> dict:
         path = self.root / tag / "manifest.json"
         if not path.exists() and self.mirror:
-            _retry(lambda: self.mirror.download(tag, path))
+            _retry(lambda mirror=self.mirror: mirror.download(tag, path))
         raw = json.loads(path.read_bytes())
         if raw["version"] != VERSION or raw["tag"] != tag:
             raise ValueError("invalid manifest version or generation")
@@ -338,7 +339,7 @@ class Checkpoints:
         path = self.root / tag / _filename(rank)
         if not self._valid(path, info):
             if self.mirror:
-                _retry(lambda: self.mirror.download(tag, path))
+                _retry(lambda mirror=self.mirror: mirror.download(tag, path))
             if not self.mirror or not self._valid(path, info):
                 raise CheckpointError(f"missing or corrupt {tag}/{path.name}")
         return torch.load(path, map_location="cpu", weights_only=True)

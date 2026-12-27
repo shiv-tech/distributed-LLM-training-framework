@@ -304,7 +304,13 @@ class Trainer:
                 profile.step()
                 interrupted = bool(
                     mesh.world.all_reduce(
-                        torch.tensor(int(stop.is_set()), device=mesh.device)
+                        torch.tensor(
+                            int(
+                                stop.is_set()
+                                or (mesh.rank == 0 and (Path(cfg.run.output) / ".stop").is_file())
+                            ),
+                            device=mesh.device,
+                        )
                     ).item()
                 )
                 early = bool(cfg.train.patience and progress.stale >= cfg.train.patience)
@@ -329,6 +335,7 @@ class Trainer:
             profile.close()
 
     def close(self):
+        self.optimizer.close()
         if self.reducer:
             self.reducer.close()
 

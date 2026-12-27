@@ -7,7 +7,7 @@ import json
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class Tokenizer(Protocol):
@@ -107,7 +107,8 @@ class HFTokenizer:
     def __init__(self, path: str):
         from tokenizers import Tokenizer as HF
 
-        self.model = HF.from_file(path)
+        builder = HF.from_file(path)
+        self.model: Any = builder.compile() if hasattr(builder, "compile") else builder
         self.vocab_size = self.model.get_vocab_size()
         eos = next(
             (

@@ -104,3 +104,25 @@ def test_arrow_parquet(tmp_path):
         writer.write_table(table)
     assert list(texts(str(parquet))) == list(texts(str(arrow))) == ["first", "second"]
     assert len(list(read_examples(Config(), str(arrow)))) == 1
+
+
+def test_tokenizers_adapter(tmp_path):
+    hf = pytest.importorskip("tokenizers")
+    t = hf.Tokenizer(hf.models.WordLevel({"</s>": 0, "ok": 1}, unk_token="</s>"))
+    path = tmp_path / "tokenizer.json"
+    t.save(str(path))
+    tok = load_tokenizer(f"hf:{path}")
+    assert tok.vocab_size == 2 and tok.eos_id == 0
+    assert tok.decode(tok.encode("ok")) == "ok"
+
+
+def test_sentencepiece_adapter(tmp_path):
+    sp = pytest.importorskip("sentencepiece")
+    source = tmp_path / "sample.txt"
+    source.write_text("a small training document\n" * 25, encoding="utf-8")
+    prefix = str(tmp_path / "pieces")
+    sp.SentencePieceTrainer.train(
+        input=str(source), model_prefix=prefix, vocab_size=24, hard_vocab_limit=False, minloglevel=2
+    )
+    tok = load_tokenizer(f"sp:{prefix}.model")
+    assert tok.eos_id >= 0 and tok.decode(tok.encode("a small document")) == "a small document"

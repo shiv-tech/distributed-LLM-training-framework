@@ -11,6 +11,7 @@ from torch import Tensor, nn
 from ..parallel.data import bucket_plan
 from ..parallel.tensor import shard_axis
 from ..parallel.topology import Mesh
+from .offload import MappedMoments
 from .shard import Layout, local_part
 
 
@@ -98,7 +99,22 @@ class Optimizer:
         if not self.slots:
             raise ValueError("optimizer has no trainable weights")
         self.buckets = bucket_plan(list(self.slots), "bucket", int(mesh.config.bucket_mb * 1024**2))
+        self.moments = None
+        if mesh.config.nvme_dir:
+            if self.kind == "sgd":
+                raise ValueError("plain SGD has no moments to offload")
+            self.moments = MappedMoments(
+                mesh.config.nvme_dir,
+                mesh.rank,
+                {s.name: s.weight.numel() for s in self.slots.values()},
+            )
         self.ready = False
+
+    def close(self) -> None:
+        if self.moments is not None:
+            for slot in self.slots.values():
+                slot.state = {}
+            self.moments.close()
 
     def zero_grad(self) -> None:
         self.module.zero_grad(set_to_none=True)
@@ -141,9 +157,11 @@ class Optimizer:
             for p in bucket:
                 slot = self.slots[p]
                 assert slot.grad is not None
-                host = self.mesh.config.optimizer_cpu
+                host = self.mesh.config.host_optimizer
                 weight = slot.weight.cpu() if host else slot.weight
                 grad = slot.grad.to(weight.device)
+                if self.moments is not None and not slot.state:
+                    slot.state = self.moments.views(slot.name)
                 update(
                     weight,
                     grad,
@@ -178,7 +196,15 @@ class Optimizer:
         self.steps = data["steps"]
         for slot in self.slots.values():
             values = data["states"][slot.name]
-            device = torch.device("cpu") if self.mesh.config.optimizer_cpu else slot.weight.device
-            if any(v.shape != slot.weight.shape for v in values.values()):
-                raise ValueError(f"wrong optimizer shard shape for {slot.name}")
-            slot.state = {k: v.to(device) for k, v in values.items()}
+            device = torch.device("cpu") if self.mesh.config.host_optimizer else slot.weight.device
+            keys = {"m", "v"} if self.steps and self.kind != "sgd" else set()
+            if values.keys() != keys or any(
+                v.shape != slot.weight.shape or v.dtype != torch.float32 for v in values.values()
+            ):
+                raise ValueError(f"invalid optimizer state for {slot.name}")
+            if self.moments is not None and values:
+                slot.state = self.moments.views(slot.name)
+                for name, tensor in values.items():
+                    slot.state[name].copy_(tensor)
+            else:
+                slot.state = {k: v.to(device) for k, v in values.items()}

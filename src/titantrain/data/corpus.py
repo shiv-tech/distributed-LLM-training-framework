@@ -54,6 +54,7 @@ def records(path: str, text_key: str = "text") -> Iterator[dict[str, Any]]:
     elif ext in {".jsonl", ".json"}:
         with file.open(encoding="utf-8-sig") as stream:
             if ext == ".json":
+                values: Iterable[Any]
                 raw = json.load(stream)
                 values = raw if isinstance(raw, list) else [raw]
             else:

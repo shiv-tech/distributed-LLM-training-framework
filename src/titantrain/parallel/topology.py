@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from datetime import timedelta
-from itertools import product
 
 import torch
 import torch.distributed as dist
@@ -13,31 +12,9 @@ from torch import nn
 
 from ..config import ParallelConfig
 from .comm import Group
-
-
-@dataclass(frozen=True, order=True)
-class Coordinate:
-    d: int
-    t: int
-    p: int
-
-
-def coordinates(config: ParallelConfig) -> list[Coordinate]:
-    ranges = {"d": range(config.dp), "t": range(config.tp), "p": range(config.pp)}
-    return [
-        Coordinate(**dict(zip(config.placement, row, strict=True)))
-        for row in product(*(ranges[k] for k in config.placement))
-    ]
-
-
-def lines(config: ParallelConfig, axis: str) -> list[tuple[int, ...]]:
-    if axis not in {"d", "p", "t"}:
-        raise ValueError("axis must be d, p or t")
-    result: dict[tuple[int, ...], list[int]] = {}
-    for rank, coord in enumerate(coordinates(config)):
-        key = tuple(getattr(coord, k) for k in "dpt" if k != axis)
-        result.setdefault(key, []).append(rank)
-    return [tuple(line) for line in result.values()]
+from .placement import Coordinate as Coordinate
+from .placement import coordinates as coordinates
+from .placement import lines as lines
 
 
 def select_device(requested: str, local_rank: int = 0) -> torch.device:
@@ -111,7 +88,22 @@ class Mesh:
                         channel = mesh._group(pair)
                         if channel:
                             mesh.channels[edge, backward] = channel
+            # A first NCCL send may rendezvous synchronously with its peer while
+            # creating the P2P communicator. Initialize every pair in group-creation
+            # order, before ranks can diverge into different pipeline schedules.
+            if backend == "nccl":
+                mesh.prime_channels()
         return mesh
+
+    def prime_channels(self) -> None:
+        """Materialize lazy P2P connections once, with identical ordering on shared peers."""
+        byte = torch.zeros(1, dtype=torch.uint8, device=self.device)
+        for channel in self.channels.values():
+            if channel.index == 0:
+                channel.send(byte, 1).wait()
+            else:
+                channel.recv(byte, 0).wait()
+        self.barrier()
 
     def _group(self, ranks: tuple[int, ...]) -> Group | None:
         handle = None

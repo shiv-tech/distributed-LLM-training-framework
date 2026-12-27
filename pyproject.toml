@@ -51,6 +51,8 @@ ignore = ["B008","RUF012"]
 
 [tool.mypy]
 python_version = "3.12"
+# Type-check TitanTrain's own modules without recursively loading optional SDKs.
+follow_imports = "skip"
 check_untyped_defs = true
 ignore_missing_imports = true
 warn_redundant_casts = true

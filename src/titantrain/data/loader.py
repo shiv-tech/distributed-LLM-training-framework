@@ -66,7 +66,9 @@ class Synthetic:
 def read_examples(cfg: Config, path: str) -> Iterator[Sample]:
     data, m = cfg.data, cfg.model
     if path.endswith(".bin"):
-        yield from BinaryDataset(path, m.context, data.pad_id, m.vocab_size)
+        source = BinaryDataset(path, m.context, data.pad_id, m.vocab_size)
+        for index in range(len(source)):
+            yield source[index]
         return
     tokenizer = load_tokenizer(data.tokenizer)
     if tokenizer.vocab_size > m.vocab_size:

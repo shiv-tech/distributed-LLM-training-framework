@@ -115,6 +115,7 @@ class ParallelConfig:
     zero: int = 0
     optimizer_cpu: bool = False
     parameter_cpu: bool = False
+    nvme_dir: str = ""
     prefetch: bool = True
     elastic: bool = False
     timeout_s: int = 180
@@ -123,6 +124,10 @@ class ParallelConfig:
     @property
     def world_size(self) -> int:
         return self.dp * self.tp * self.pp
+
+    @property
+    def host_optimizer(self) -> bool:
+        return self.optimizer_cpu or self.parameter_cpu or bool(self.nvme_dir)
 
     def __post_init__(self) -> None:
         positive(
@@ -312,6 +317,8 @@ class Config:
             raise ValueError("Triton training requires a supported CUDA GPU")
         if p.zero and t.optimizer != "adamw":
             raise ValueError("sharded optimization supports AdamW")
+        if p.nvme_dir and t.optimizer == "sgd":
+            raise ValueError("plain SGD has no moments to offload")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

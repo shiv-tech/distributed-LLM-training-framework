@@ -131,7 +131,7 @@ class ParameterShards:
                         data = data.pin_memory()
                     owner = nn.Parameter(data, requires_grad=param.requires_grad)
                     mark(owner, shard_axis(param), partial=getattr(param, "_tt_partial", False))
-                    owner._tt_shape = tuple(param.shape)  # type: ignore[attr-defined]
+                    vars(owner)["_tt_shape"] = tuple(param.shape)
                     copies[param] = owner
                 parent, _, attr = name.rpartition(".")
                 unit.get_submodule(parent).register_parameter(attr, copies[param])
