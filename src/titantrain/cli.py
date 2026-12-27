@@ -105,6 +105,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("path", type=Path, help="one rank's Chrome trace (.json or .json.gz)")
     p.add_argument("--top", type=int, default=0, help="include names of the N longest operators")
     p.add_argument("--out", type=Path)
+    p = commands.add_parser("report", help="bundle recorded metrics as a standalone HTML report")
+    p.add_argument("--root", type=Path, default=Path("runs"))
+    p.add_argument(
+        "--run", action="append", required=True, help="run name, repeat for multiple runs"
+    )
+    p.add_argument("--limit", type=int, default=5000, help="last steps per rank, at most 20000")
+    p.add_argument("--ui", type=Path, default=Path("web/dist"), help="trusted console build")
+    p.add_argument("--out", type=Path, required=True)
     p = commands.add_parser("serve", help="run the optional observability and local job API")
     p.add_argument("--root", type=Path, default=Path("runs"))
     p.add_argument("--host", default="127.0.0.1")
@@ -291,6 +299,11 @@ def execute(args: argparse.Namespace) -> None:
         if args.out and args.out.resolve() == args.path.resolve():
             raise ValueError("keep the source trace intact")
         _print(read_trace(args.path, top=args.top), args.out)
+    elif cmd == "report":
+        from .monitor.report import write_report
+
+        write_report(args.root, args.run, args.ui, args.out, limit=args.limit)
+        print(args.out)
     elif cmd == "serve":
         import uvicorn
 

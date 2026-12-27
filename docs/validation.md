@@ -19,6 +19,8 @@ These checks used one physical development machine. Distributed CPU workers and 
 
 The supplied GPU tests cover real CUDA execution, CUDA Graphs, native operators, Triton forward and backward comparisons, mixed precision, streams, multi-GPU NCCL and experimental FP8. Run them on appropriate hardware using the [kernel guide](kernels.md#numerical-tests). A skipped test provides no evidence for its device path. Physical multi-host transport, GPU collectives, FP8 training, production-scale convergence and scaling efficiency remain unverified here.
 
+The [browser tests](../web/tests/console.spec.ts) use actual training logs. The standalone HTML test disables networking, loads the local file, switches between runs, checks profile data, verifies all four rows of a rank-one CSV and downloads the license notices at phone width. [Exporter tests](../tests/test_report.py) exercise publication failure, replay after a torn write, metadata filtering, HTML escaping and the embedded script digest.
+
 ## Recorded measurements
 
 ### GPU training and numerical precision

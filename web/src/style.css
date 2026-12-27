@@ -197,6 +197,32 @@ header nav button[aria-current]::after,
   border-radius: 6px;
   padding: 0;
 }
+.toolbar .licenses {
+  width: auto;
+  padding: 0 9px;
+  margin-left: 8px;
+}
+.offline-label {
+  color: #c0cdd8;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .toolbar .licenses span {
+    display: none;
+  }
+  .toolbar .licenses {
+    margin-left: 0;
+    padding: 0 5px;
+  }
+  .offline-label {
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.2;
+    max-width: 42px;
+  }
+}
 .sync {
   display: flex;
   align-items: center;

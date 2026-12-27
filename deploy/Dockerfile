@@ -27,6 +27,7 @@ CMD ["titantrain","train","-c","configs/debug.toml"]
 
 FROM node:22-bookworm-slim AS ui
 WORKDIR /console
+COPY LICENSE /LICENSE
 COPY web/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web .

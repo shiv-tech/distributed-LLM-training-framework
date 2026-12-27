@@ -123,6 +123,12 @@ Visit [127.0.0.1:8123](http://127.0.0.1:8123). The default viewer is read-only. 
 
 The Resources tab shows rank-specific memory, communication, step time and [profile summaries](docs/kernels.md#reading-a-profile). To collect a profile and make it visible in the console, run `RUN_DIR=runs/profile-demo bash scripts/profile.sh torch`.
 
+For an [offline report](docs/operations.md#offline-reports), use the same build and select the recordings to include. Open the resulting HTML file directly in a browser to inspect charts, switch workers and download CSV files. The reader needs no server or network connection.
+
+```bash
+titantrain report --root runs --run text --run gloo --ui web/dist --out training.html
+```
+
 ## Test and measure
 
 ```bash

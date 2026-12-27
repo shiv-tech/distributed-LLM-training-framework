@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 async function verifyPlotWidths(page: Page) {
@@ -18,6 +20,68 @@ async function verifyPlotWidths(page: Page) {
     )
     .toBe(true);
 }
+
+test("read a standalone report and export worker data with the network disabled", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("request", (req) => {
+    if (/^https?:/.test(req.url())) errors.push(req.url());
+  });
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  await page.context().setOffline(true);
+  await page.goto(
+    pathToFileURL(resolve("playwright-report/recordings.html")).href,
+  );
+  await expect(page.getByText("Offline report")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "decoder-1m" })).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: /Launch run|Pipeline simulator|Access token|Refresh metrics/,
+    }),
+  ).toHaveCount(0);
+  await verifyPlotWidths(page);
+  await page.getByRole("button", { name: "Steps", exact: true }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(32);
+  await page.getByRole("button", { name: /decoder-swiglu/ }).click();
+  await page.getByRole("button", { name: "Resources" }).click();
+  await expect(page.getByText("Profiled regions")).toBeVisible();
+  await page.getByRole("button", { name: /gloo/ }).click();
+  await page.getByRole("button", { name: "Resources" }).click();
+  await page.getByRole("combobox", { name: "Worker rank" }).selectOption("1");
+  await expect(page.getByText("Rank 1 · Step 4")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const csv = await download;
+  expect(csv.suggestedFilename()).toBe("gloo-rank-1-metrics.csv");
+  const chunks = [];
+  for await (const chunk of await csv.createReadStream()) chunks.push(chunk);
+  const [header, ...rows] = Buffer.concat(chunks).toString().trim().split("\n");
+  const index = header.split(",").indexOf("rank");
+  expect(rows.map((line) => line.split(",")[index])).toEqual([
+    "1",
+    "1",
+    "1",
+    "1",
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await verifyPlotWidths(page);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  const licenses = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download software licenses" })
+    .click();
+  const notices = [];
+  for await (const chunk of await (await licenses).createReadStream())
+    notices.push(chunk);
+  expect(Buffer.concat(notices).toString()).toContain("echarts/NOTICE");
+  expect(errors).toEqual([]);
+});
 
 test("the built console ships its third-party notices", async ({ request }) => {
   const licenses = await request.get("/THIRD_PARTY_LICENSES.md");

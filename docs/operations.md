@@ -92,6 +92,20 @@ tensorboard --logdir runs/observed/tensorboard
 
 Only rank zero exports scalar metrics. Set `run.prometheus_host` to an appropriate private listen address. It defaults to `127.0.0.1`. The metrics endpoint exists during training. For MLflow set `MLFLOW_TRACKING_URI` and `run.mlflow=true`. Scalar metrics are logged by step and resolved settings become run parameters. Keep credentials in environment or workload identity. For OpenTelemetry set `run.otlp` to a full OTLP HTTP trace endpoint ending in `/v1/traces`. The exporter emits `train.step` spans. `run.profile_steps` writes one Chrome trace per rank. GPU operators and external Nsight scripts are covered in the [profiling guide](kernels.md#repeatable-measurements).
 
+## Offline reports
+
+Install `.[server]` and build the console as shown [below](#local-job-service). Select existing runs by directory name, in display order. For example, after both [quick starts](../README.md#quick-start) run the following command.
+
+```bash
+titantrain report --root runs --run text --run gloo --limit 5000 --ui web/dist --out training.html
+```
+
+Open `training.html` directly in a browser. Each worker has a separate series and CSV download. **Resources** includes a summary when `rank-<rank>.profile.json` is present. **Checkpoints** contains published generation names, shard counts and byte totals. The HTML includes the fonts, chart library and license notices. There are no live requests, job controls or simulator in this view. Use the live console for new events.
+
+Each `--run` must have a readable configuration and at least one rank-zero step. The exporter reads a bounded 16 MiB tail of each worker log and keeps at most `--limit` steps per worker, from 1 to 20,000. It drops torn lines and superseded steps after a restart. Missing nonzero ranks display an empty series. The latest topology determines the available rank IDs. For a consistent snapshot, export after all workers have stopped. Workers are read sequentially, and a running job may advance during the export. The final file replaces an earlier report only after the whole export succeeds.
+
+Use a trusted `--ui` build and review the output before sharing. The exporter retains selected scalar measurements, timestamps, model settings, rank placement, run names, GPU model names and source identifiers. It leaves out data paths, raw traces, operator arguments, arbitrary logged strings, job credentials and checkpoint contents. Treat the resulting HTML as executable content. The browser restricts scripts to the embedded build hash and blocks network connections.
+
 ## Local job service
 
 Build the console once and serve it on the default loopback address.

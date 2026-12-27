@@ -44,6 +44,17 @@ import "@fontsource-variable/inter/wght.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "./style.css";
 
+type Archive = {
+  runs: Array<{
+    details: Details;
+    workers: Array<{ rows: Sample[]; trace: Details["trace"] }>;
+  }>;
+  icon: string;
+  licenses: string;
+};
+const embedded = document.getElementById("titantrain-report")?.textContent;
+const archive: Archive | null = embedded ? JSON.parse(embedded) : null;
+
 function Status({ state }: { state: string }) {
   return (
     <span className={"badge " + state}>
@@ -222,7 +233,9 @@ function Checkpoints({ run }: { run: Details }) {
         </div>
       ) : (
         <p className="empty-row">
-          No checkpoint manifest has been published for this run.
+          {archive
+            ? "No checkpoint metadata is included in this report."
+            : "No checkpoint manifest has been published for this run."}
         </p>
       )}
     </section>
@@ -527,9 +540,13 @@ function download(name: string, rows: Sample[]) {
     keys.join(","),
     ...rows.map((r) => keys.map((k) => r[k] ?? "").join(",")),
   ].join("\n");
+  saveFile(name + "-metrics.csv", csv, "text/csv");
+}
+
+function saveFile(name: string, text: string, type: string) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  link.download = name + "-metrics.csv";
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 500);
 }
@@ -669,7 +686,7 @@ function RunView({
 
 function App() {
   const [screen, setScreen] = useState<"runs" | "simulator">(
-    location.hash === "#simulator" ? "simulator" : "runs",
+    !archive && location.hash === "#simulator" ? "simulator" : "runs",
   );
   const [runs, setRuns] = useState<Run[]>([]);
   const [selected, setSelected] = useState(
@@ -711,6 +728,23 @@ function App() {
     history.replaceState(null, "", "#simulator");
   };
   useEffect(() => {
+    if (archive) {
+      const record =
+        archive.runs.find((item) => item.details.name === selected) ??
+        archive.runs[0];
+      const index = rank < record.workers.length ? rank : 0;
+      const worker = record.workers[index];
+      setRank(index);
+      setSelected(record.details.name);
+      setRuns(archive.runs.map((item) => item.details));
+      setSamples(worker.rows);
+      setDetails({
+        ...record.details,
+        trace: worker.trace,
+        last: worker.rows.at(-1) ?? null,
+      });
+      return;
+    }
     const controller = new AbortController();
     const signal = controller.signal;
     let timer: number;
@@ -827,49 +861,72 @@ function App() {
           <Menu size={21} />
         </button>
         <div className="brand">
-          <img src="/mark.svg" alt="" />
+          <img src={archive?.icon ?? "/mark.svg"} alt="" />
           TitanTrain
         </div>
-        <nav aria-label="Workspace">
-          <button
-            onClick={() => choose(selected)}
-            aria-current={screen === "runs" ? "page" : undefined}
-          >
-            <Activity size={16} />
-            Runs
-          </button>
-          <button
-            onClick={showSimulator}
-            aria-current={screen === "simulator" ? "page" : undefined}
-          >
-            <Grid2X2 size={15} />
-            Pipeline simulator
-          </button>
-        </nav>
-        <div className="toolbar">
-          <span className="sync">
-            <i className={error ? "down" : ""} />
-            {error
-              ? "Disconnected"
-              : updated
-                ? "Synced " + updated.toLocaleTimeString()
-                : "Connecting"}
-          </span>
-          <button
-            aria-label="Refresh metrics"
-            title="Refresh metrics"
-            onClick={() => setNonce((n) => n + 1)}
-          >
-            <RefreshCw size={16} />
-          </button>
-          <button
-            aria-label="Access token"
-            title="Access token"
-            onClick={() => show("access")}
-          >
-            <KeyRound size={17} />
-          </button>
-        </div>
+        {archive ? (
+          <div className="toolbar">
+            <span className="offline-label">Offline report</span>
+            <button
+              className="licenses"
+              aria-label="Download software licenses"
+              title="Download software licenses"
+              onClick={() =>
+                saveFile(
+                  "TitanTrain-licenses.txt",
+                  archive.licenses,
+                  "text/plain",
+                )
+              }
+            >
+              <Download size={15} />
+              <span>Licenses</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <nav aria-label="Workspace">
+              <button
+                onClick={() => choose(selected)}
+                aria-current={screen === "runs" ? "page" : undefined}
+              >
+                <Activity size={16} />
+                Runs
+              </button>
+              <button
+                onClick={showSimulator}
+                aria-current={screen === "simulator" ? "page" : undefined}
+              >
+                <Grid2X2 size={15} />
+                Pipeline simulator
+              </button>
+            </nav>
+            <div className="toolbar">
+              <span className="sync">
+                <i className={error ? "down" : ""} />
+                {error
+                  ? "Disconnected"
+                  : updated
+                    ? "Synced " + updated.toLocaleTimeString()
+                    : "Connecting"}
+              </span>
+              <button
+                aria-label="Refresh metrics"
+                title="Refresh metrics"
+                onClick={() => setNonce((n) => n + 1)}
+              >
+                <RefreshCw size={16} />
+              </button>
+              <button
+                aria-label="Access token"
+                title="Access token"
+                onClick={() => show("access")}
+              >
+                <KeyRound size={17} />
+              </button>
+            </div>
+          </>
+        )}
       </header>
       {error && (
         <div className="alert" role="alert">
@@ -929,7 +986,11 @@ function App() {
             </div>
             <div className="storage">
               <HardDrive size={15} />
-              {profiles.length ? "Managed workspace" : "Read-only workspace"}
+              {archive
+                ? "Recorded metrics"
+                : profiles.length
+                  ? "Managed workspace"
+                  : "Read-only workspace"}
             </div>
           </aside>
           {details && details.name === selected ? (
@@ -963,9 +1024,11 @@ function App() {
                   ) : (
                     <code>titantrain train -c configs/debug.toml</code>
                   )}
-                  <button onClick={showSimulator}>
-                    Explore pipeline schedules <ArrowRight size={15} />
-                  </button>
+                  {!archive && (
+                    <button onClick={showSimulator}>
+                      Explore pipeline schedules <ArrowRight size={15} />
+                    </button>
+                  )}
                 </>
               )}
             </main>

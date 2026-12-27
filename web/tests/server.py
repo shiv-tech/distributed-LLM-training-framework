@@ -11,6 +11,7 @@ import uvicorn
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from titantrain.config import Config, ModelConfig, RunConfig, TrainConfig
 from titantrain.monitor.files import atomic_json
+from titantrain.monitor.report import write_report
 from titantrain.monitor.server import create_app
 from titantrain.monitor.trace import read_trace
 
@@ -80,6 +81,12 @@ def main():
                 timeout=180,
             )
             subprocess.run([sys.executable, __file__, tmp], check=True)
+        write_report(
+            root,
+            ["decoder-1m", "decoder-swiglu", "gloo"],
+            web / "dist",
+            web / "playwright-report" / "recordings.html",
+        )
         uvicorn.run(
             create_app(root, ui=web / "dist"),
             host="127.0.0.1",
