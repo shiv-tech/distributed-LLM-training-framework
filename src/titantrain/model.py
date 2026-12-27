@@ -220,31 +220,34 @@ class DecoderStage(nn.Module):
     def initialize(self, seed: int) -> None:
         """Initialize by logical name so a partition is a slice of the same unpartitioned model."""
         for name, param in self.named_parameters():
-            if param.ndim != 2 or param.is_meta:
-                continue
-            if self.cfg.tie_embeddings and name == "output.head.weight":
-                name = "embedding.tokens.weight"
-            key = hashlib.blake2b(f"{seed}:{name}".encode(), digest_size=8).digest()
-            generator = torch.Generator(device=param.device).manual_seed(
-                int.from_bytes(key, "little")
-            )
-            std = (
-                0.02 / math.sqrt(2 * self.cfg.layers)
-                if name.endswith(("out.weight", "down.weight"))
-                else 0.02
-            )
-            axis = shard_axis(param)
-            if axis is not None and self.group.size > 1:
-                full_shape = list(param.shape)
-                full_shape[axis] *= self.group.size
-                temp = param.new_empty(full_shape).normal_(std=std, generator=generator)
-                param.copy_(split(temp, self.group, axis))
-                del temp
-            else:
-                param.normal_(std=std, generator=generator)
-        for name, p in self.named_parameters():
-            if name.endswith("bias"):
-                p.zero_()
+            if not param.is_meta:
+                self.initial_value(name, param, seed)
+
+    @torch.no_grad()
+    def initial_value(self, name: str, param: nn.Parameter, seed: int) -> Tensor:
+        """Fill an existing tensor, or resolve an isolated metadata-only tensor on CPU."""
+        device = torch.device("cpu") if param.is_meta else param.device
+        if param.ndim == 1:
+            out = torch.empty_like(param, device=device) if param.is_meta else param
+            return out.fill_(0 if name.endswith("bias") else 1)
+        if self.cfg.tie_embeddings and name == "output.head.weight":
+            name = "embedding.tokens.weight"
+        key = hashlib.blake2b(f"{seed}:{name}".encode(), digest_size=8).digest()
+        generator = torch.Generator(device=device).manual_seed(int.from_bytes(key, "little"))
+        std = (
+            0.02 / math.sqrt(2 * self.cfg.layers)
+            if name.endswith(("out.weight", "down.weight"))
+            else 0.02
+        )
+        axis = shard_axis(param)
+        if axis is not None and self.group.size > 1:
+            full_shape = list(param.shape)
+            full_shape[axis] *= self.group.size
+            full = param.new_empty(full_shape, device=device).normal_(std=std, generator=generator)
+            value = split(full, self.group, axis)
+            return value if param.is_meta else param.copy_(value)
+        out = torch.empty_like(param, device=device) if param.is_meta else param
+        return out.normal_(std=std, generator=generator)
 
     def place(self, device: torch.device) -> None:
         # PyTorch may create new Parameter objects across device types. Reapply layouts and ties.

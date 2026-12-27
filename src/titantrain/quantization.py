@@ -8,6 +8,7 @@ representation survives between calls. This implementation needs no quantization
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from statistics import NormalDist
 from typing import Any
 
@@ -152,7 +153,7 @@ class _Linear4(torch.autograd.Function):
 class FrozenProjection(nn.Module):
     """Drop-in frozen dense, column-parallel or row-parallel projection."""
 
-    def __init__(self, linear: nn.Linear):
+    def __init__(self, linear: nn.Linear, *, packed: tuple[Tensor, ...] | None = None):
         super().__init__()
         if linear.weight.requires_grad:
             raise ValueError("freeze the source layer before packing")
@@ -165,9 +166,10 @@ class FrozenProjection(nn.Module):
         self.column = isinstance(linear, ColumnParallelLinear)
         self.input_is_parallel = getattr(linear, "input_is_parallel", True)
         self.gather_output = getattr(linear, "gather_output", False)
-        for key, value in zip(FIELDS, pack(linear.weight), strict=True):
+        data = pack(linear.weight) if packed is None else packed
+        for key, value in zip(FIELDS, data, strict=True):
             self.register_buffer(key, value)
-        levels = torch.tensor(LEVELS, device=linear.weight.device, dtype=torch.float32)
+        levels = torch.tensor(LEVELS, device=data[0].device, dtype=torch.float32)
         self.register_buffer("levels", levels, persistent=False)
 
     def forward(self, x: Tensor, *, expanded: bool = False) -> Tensor:
@@ -185,7 +187,11 @@ class FrozenProjection(nn.Module):
         return gather(y, self.group) if self.gather_output else y
 
 
-def compress_projections(model: nn.Module) -> None:
+def compress_projections(
+    model: nn.Module,
+    *,
+    provider: Callable[[str, nn.Linear], tuple[Tensor, ...]] | None = None,
+) -> None:
     """Replace frozen block projections after LoRA injection. Keep the vocabulary head tied."""
     paths = [
         name
@@ -198,7 +204,11 @@ def compress_projections(model: nn.Module) -> None:
         raise ValueError("no frozen block projections to compress")
     for name in paths:
         parent, _, attr = name.rpartition(".")
-        setattr(model.get_submodule(parent), attr, FrozenProjection(model.get_submodule(name)))
+        linear = model.get_submodule(name)
+        if not isinstance(linear, nn.Linear):
+            raise TypeError("expected a linear projection")
+        packed = provider(name, linear) if provider is not None else None
+        setattr(model.get_submodule(parent), attr, FrozenProjection(linear, packed=packed))
 
 
 def packed_shapes(model: nn.Module) -> dict:

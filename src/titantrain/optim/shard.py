@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -111,10 +112,17 @@ class ParameterShards:
         self.inflight: dict[nn.Module, Pending] = {}
 
     @torch.no_grad()
-    def attach(self, stage: DecoderStage) -> None:
+    def attach(
+        self,
+        stage: DecoderStage,
+        *,
+        source: Callable[[str, nn.Parameter], Tensor] | None = None,
+    ) -> None:
+        """Partition real tensors, or bind a callback returning this DP owner's padded slice."""
         if stage.executor is not None:
             raise ValueError("stage already has a parameter executor")
         group = self.mesh.dp
+        names = {p: name for name, p in stage.named_parameters()}
         for name, buf in stage.named_buffers():
             parent, _, attr = name.rpartition(".")
             setattr(stage.get_submodule(parent), attr, buf.to(self.mesh.device))
@@ -126,7 +134,17 @@ class ParameterShards:
                 if param.dtype != torch.float32:
                     raise ValueError("ZeRO-3 uses FP32 master parameters")
                 if param not in copies:
-                    data = local_part(param.detach(), group, pad=True).to(target, copy=True)
+                    if source is None:
+                        if param.is_meta:
+                            raise ValueError("metadata-only parameters require an owned source")
+                        data = local_part(param.detach(), group, pad=True).to(target, copy=True)
+                    else:
+                        data = source(names[param], param).to(target, copy=True)
+                    if (
+                        data.shape != (math.ceil(param.numel() / group.size),)
+                        or data.dtype != param.dtype
+                    ):
+                        raise ValueError(f"invalid owned slice for {names[param]}")
                     if target.type == "cpu" and self.mesh.device.type == "cuda":
                         data = data.pin_memory()
                     owner = nn.Parameter(data, requires_grad=param.requires_grad)

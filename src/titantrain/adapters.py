@@ -18,9 +18,10 @@ class LoRA(nn.Module):
         self.base = base
         self.scale = alpha / rank
         base.requires_grad_(False)
-        self.a = nn.Parameter(base.weight.new_empty((rank, base.in_features)))
-        self.b = nn.Parameter(base.weight.new_zeros((base.out_features, rank)))
-        generator = torch.Generator(device=base.weight.device).manual_seed(seed)
+        device = torch.device("cpu") if base.weight.is_meta else base.weight.device
+        self.a = nn.Parameter(base.weight.new_empty((rank, base.in_features), device=device))
+        self.b = nn.Parameter(base.weight.new_zeros((base.out_features, rank), device=device))
+        generator = torch.Generator(device=device).manual_seed(seed)
         nn.init.kaiming_uniform_(self.a, a=math.sqrt(5), generator=generator)
         mark(self.a, partial=True)
         mark(self.b, 0)

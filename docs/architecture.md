@@ -46,7 +46,11 @@ For `dp=2, tp=2, pp=2` the groups are as follows.
 
 A zero attention window allows the whole causal prefix. A positive window `W` admits keys `j` with `0 ≤ i − j < W`. Equal query and key/value head counts give multi-head attention. One KV head gives multi-query attention. Intermediate divisors give grouped-query attention. The standard backend uses PyTorch SDPA and explicitly expands shared KV heads. The tiled Triton implementation indexes shared heads in the kernel.
 
-Initialization uses a stable seed derived from the training seed and the logical parameter name. Matrix weights have normal standard deviation 0.02. Residual output projections use `0.02 / sqrt(2 × layers)`. Norm scales start at one and biases at zero. A partition is cut from the same logical matrix as the single-device reference. Generating that matrix requires a temporary full allocation on the host. Stage 3 partitions host parameters before placing their slices on the accelerator.
+Initialization uses a stable seed derived from the training seed and the logical parameter name. Matrix weights have normal standard deviation 0.02. Residual output projections use `0.02 / sqrt(2 × layers)`. Norm scales start at one and biases at zero. A partition is cut from the same logical matrix as the single-device reference.
+
+For ZeRO stage 3, [initialize_stages](../src/titantrain/initialization.py) first builds the module tree on the PyTorch meta device. A callback resolves each unique local parameter to a flat, padded owner slice. A fresh run generates one logical matrix on the host at a time, applies tensor parallel partitioning, then copies the data parallel slice to its final device. Size the host for the largest logical matrix, any contiguous TP copy, the retained host shards and framework overhead. RoPE tables are shared across blocks on a stage. A resume loads owned tensors and packed QLoRA buffers directly from the checkpoint.
+
+Portable PyTorch ZIP weights are memory mapped on the CPU. The operating system controls page residency. A distributed import compares the file's SHA-256 on all workers before loading. This adds one full sequential read per worker. Standard tensor and vocabulary layouts still apply. LoRA parameters are initialized locally, and stage-3 QLoRA packs frozen projections individually. The [initialization tests](../tests/test_initialization.py) check bitwise equality, alias preservation and release of source tensors.
 
 ### Tensor and sequence layouts
 

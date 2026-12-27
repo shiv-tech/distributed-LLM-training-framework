@@ -18,20 +18,19 @@ from typing import Any
 import numpy as np
 import torch
 
-from .adapters import inject_lora
 from .checkpoint import Checkpoints, restore_random, snapshot
-from .config import Config, ModelConfig, TrainConfig
+from .config import Config, TrainConfig
 from .data.identity import input_identity
 from .data.loader import Batch, BatchSource
+from .initialization import initialize_stages
 from .monitor.events import Events, Profiler
 from .monitor.files import atomic_json
 from .monitor.trace import region
 from .optim.engine import Optimizer
 from .optim.precision import LossScaler, autocast, precision_dtype
-from .optim.shard import ParameterShards
 from .parallel.data import GradientReducer
-from .parallel.pipeline import Pipeline, make_stages
-from .parallel.tensor import load_full_weights, sync_replicas
+from .parallel.pipeline import Pipeline
+from .parallel.tensor import sync_replicas
 from .parallel.topology import Mesh
 from .planning import estimate
 from .recovery import record_oom, restart_config, single_writer
@@ -127,35 +126,12 @@ class Trainer:
                 self._checked_resume = True
             else:
                 store.require_fresh(Path(cfg.run.output))
+        if initial_state is not None:
+            self._validate_resume(initial_state)
         _seed(t.seed)
-        self.stages = make_stages(cfg, mesh)
-        if t.weights and initial_state is None:
-            initial = torch.load(t.weights, map_location="cpu", weights_only=True)
-            if ModelConfig(**initial["config"]) != cfg.model:
-                raise ValueError("model configuration differs from portable weights")
-            for stage in self.stages.values():
-                load_full_weights(stage, initial["weights"], mesh.tp)
-            del initial
-        if t.mode in {"lora", "qlora"}:
-            inject_lora(self.stages, t.lora_rank, t.lora_alpha, t.seed)
-        if t.precision == "fp8":
-            from .kernels.fp8 import enable
-
-            enable(self.stages)
-        if t.mode == "qlora":
-            from .quantization import compress_projections
-
-            compress_projections(self.stages)
-            if p.zero != 3:
-                for stage in self.stages.values():
-                    stage.place(mesh.device)
-        if p.zero == 3:
-            # Initialization is deterministic by logical parameter name before DP partitioning.
-            shards = ParameterShards(mesh)
-            for stage in self.stages.values():
-                shards.attach(stage)
-        else:
-            mesh.broadcast_model(self.stages)
+        self.stages = initialize_stages(
+            cfg, mesh, restored=initial_state["model"] if initial_state is not None else None
+        )
         self.pipeline = Pipeline(self.stages, mesh, cfg)
         duplicate = None
         if mesh.pp.index and mesh.pp.index == p.pp - 1:
@@ -191,7 +167,7 @@ class Trainer:
             self.cfg, self.mesh, self.stages, self.optimizer, self.scaler, asdict(self.progress)
         ) | {"inputs": self.inputs}
 
-    def load(self, state: dict) -> None:
+    def _validate_resume(self, state: dict) -> Config:
         old = Config.from_dict(state["config"])
         if "inputs" in state and self.inputs != state["inputs"]:
             raise ValueError("dataset or tokenizer content changed since the last checkpoint")
@@ -212,6 +188,10 @@ class Trainer:
             raise ValueError(
                 "incompatible restart. For a new run, initialize from exported weights"
             )
+        return old
+
+    def load(self, state: dict) -> None:
+        old = self._validate_resume(state)
         self.stages.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
         if state["scheduler"]["updates"] != self.optimizer.steps:

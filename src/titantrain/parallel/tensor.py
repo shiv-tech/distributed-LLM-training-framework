@@ -121,15 +121,20 @@ def full_weights(module: nn.Module, group: Group) -> dict[str, Tensor]:
     return result
 
 
+def weight_slice(name: str, p: nn.Parameter, weights: dict[str, Tensor], group: Group) -> Tensor:
+    """Select one TP shard from a portable state dictionary and verify its local shape."""
+    full = weights[name]
+    axis = shard_axis(p)
+    value = split(full, group, axis) if axis is not None else full
+    if value.shape != p.shape:
+        raise ValueError(f"{name}: expected shard {tuple(p.shape)}, got {tuple(value.shape)}")
+    return value
+
+
 @torch.no_grad()
 def load_full_weights(module: nn.Module, weights: dict[str, Tensor], group: Group) -> None:
     for name, p in module.named_parameters():
-        full = weights[name]
-        axis = shard_axis(p)
-        value = split(full, group, axis) if axis is not None else full
-        if value.shape != p.shape:
-            raise ValueError(f"{name}: expected shard {tuple(p.shape)}, got {tuple(value.shape)}")
-        p.copy_(value)
+        p.copy_(weight_slice(name, p, weights, group))
 
 
 class ColumnParallelLinear(nn.Linear):
