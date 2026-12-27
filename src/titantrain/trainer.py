@@ -303,6 +303,9 @@ class Trainer:
             "step_seconds": seconds,
             "tokens_per_second": valid / seconds,
             "pp_wait_fraction": stats.wait_fraction,
+            "pp_wait_seconds": stats.wait_seconds,
+            "pp_elapsed_seconds": stats.elapsed_seconds,
+            **(stats.timer.report() if stats.timer else {}),
             "pp_peak_buffers": stats.peak_buffers,
             "pp_simulated_idle": stats.simulated_idle_fraction,
             "payload_bytes": self._payload() - initial_payload,
@@ -411,52 +414,60 @@ class Trainer:
             self.reducer.close()
 
 
-def train(cfg: Config, callbacks: tuple[Callback, ...] = ()) -> Progress:
-    """One torchrun worker. Failure exits the group so the supervisor can restart all peers."""
+@contextmanager
+def execution_policy(cfg: Config) -> Iterator[None]:
+    """Apply the same determinism policy to the CLI's training and measurement paths."""
     previous = torch.are_deterministic_algorithms_enabled()
+    warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
     if cfg.train.deterministic:
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True)
     try:
-        with (
-            Mesh.start(cfg.parallel, cfg.train.device) as mesh,
-            stop_signals() as stop,
-            single_writer(cfg, mesh),
-        ):
-            cfg = restart_config(replace(cfg, parallel=mesh.config), mesh)
-            if mesh.rank == 0:
-                print(
-                    f"TitanTrain  parameters={cfg.model.parameters():,}  "
-                    f"world={mesh.world.size}  batch={cfg.batch_size}  "
-                    f"estimated_peak_bytes={estimate(cfg).total}",
-                    flush=True,
-                )
-            events = None
-            trainer = None
-            try:
-                with Checkpoints(
-                    Path(cfg.run.output) / "checkpoints", mesh, cfg.run.keep, cfg.run.s3
-                ) as store:
-                    trainer = Trainer(cfg, mesh, callbacks=callbacks, store=store)
-                    events = Events(cfg, mesh)
-                    return trainer.fit(store, events, stop)
-            except (torch.OutOfMemoryError, MemoryError):
-                try:
-                    suggestion = record_oom(cfg, mesh.rank)
-                    if events is not None:
-                        events.status("out_of_memory", retry_micro_batch=suggestion)
-                    oom_report(mesh.device, Path(cfg.run.output))
-                except Exception:
-                    logger.exception("could not persist allocation failure diagnostics")
-                raise
-            except BaseException as exc:
-                if events is not None:
-                    events.status("failed", error=type(exc).__name__)
-                raise
-            finally:
-                if trainer:
-                    trainer.close()
-                if events is not None:
-                    events.close()
+        yield
     finally:
-        torch.use_deterministic_algorithms(previous)
+        torch.use_deterministic_algorithms(previous, warn_only=warn_only)
+
+
+def train(cfg: Config, callbacks: tuple[Callback, ...] = ()) -> Progress:
+    """One torchrun worker. Failure exits the group so the supervisor can restart all peers."""
+    with (
+        execution_policy(cfg),
+        Mesh.start(cfg.parallel, cfg.train.device) as mesh,
+        stop_signals() as stop,
+        single_writer(cfg, mesh),
+    ):
+        cfg = restart_config(replace(cfg, parallel=mesh.config), mesh)
+        if mesh.rank == 0:
+            print(
+                f"TitanTrain  parameters={cfg.model.parameters():,}  "
+                f"world={mesh.world.size}  batch={cfg.batch_size}  "
+                f"estimated_peak_bytes={estimate(cfg).total}",
+                flush=True,
+            )
+        events = None
+        trainer = None
+        try:
+            with Checkpoints(
+                Path(cfg.run.output) / "checkpoints", mesh, cfg.run.keep, cfg.run.s3
+            ) as store:
+                trainer = Trainer(cfg, mesh, callbacks=callbacks, store=store)
+                events = Events(cfg, mesh)
+                return trainer.fit(store, events, stop)
+        except (torch.OutOfMemoryError, MemoryError):
+            try:
+                suggestion = record_oom(cfg, mesh.rank)
+                if events is not None:
+                    events.status("out_of_memory", retry_micro_batch=suggestion)
+                oom_report(mesh.device, Path(cfg.run.output))
+            except Exception:
+                logger.exception("could not persist allocation failure diagnostics")
+            raise
+        except BaseException as exc:
+            if events is not None:
+                events.status("failed", error=type(exc).__name__)
+            raise
+        finally:
+            if trainer:
+                trainer.close()
+            if events is not None:
+                events.close()

@@ -112,9 +112,37 @@ def test_cuda_runtime():
     graph = CudaReplay(lambda t: t.sin() + t, y)
     z = torch.randn_like(y)
     torch.testing.assert_close(graph(z), z.sin() + z)
+    with torch.cuda.stream(other):
+        first = graph(y)
+    second = graph(z)
+    torch.cuda.current_stream(dev).wait_stream(other)
+    torch.testing.assert_close(first, y.sin() + y)
+    torch.testing.assert_close(second, z.sin() + z)
+    with pytest.raises(ValueError):
+        graph(y.flatten())
+    with pytest.raises(ValueError):
+        graph(y, z)
     assert memory_stats(dev)["peak_allocated"] > 0
     if torch.cuda.device_count() > 1:
         torch.testing.assert_close(engine.submit(y, torch.device("cuda", 1)).wait().cpu(), x)
+
+
+def test_graph_measurements():
+    from titantrain.benchmark import kernels
+
+    result = kernels(
+        torch.device("cuda", 0),
+        "torch",
+        torch.float32,
+        ["add", "rms_norm"],
+        13,
+        37,
+        warmup=1,
+        repeats=2,
+        graph=True,
+    )
+    assert [row["execution"] for row in result["samples"]] == ["eager", "cuda_graph"] * 2
+    assert all(r["median_ms"] > 0 for r in result["samples"])
 
 
 @TRITON

@@ -87,7 +87,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=42)
     p = commands.add_parser("bench", help="run measured comparison benchmarks")
     _experiment(p)
-    p.add_argument("suite", choices=("kernels", "comm", "precision"))
+    p.add_argument("suite", choices=("kernels", "comm", "precision", "training"))
     p.add_argument(
         "--backend", choices=("torch", "native", "triton", "cublaslt", "cutlass"), default="torch"
     )
@@ -95,6 +95,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--rows", type=int, default=37)
     p.add_argument("--width", type=int, default=58)
     p.add_argument("--backward", action="store_true")
+    p.add_argument("--graph", action="store_true", help="also time static CUDA Graph replay")
     p.add_argument("--warmup", type=int, default=3)
     p.add_argument("--repeats", type=int, default=10)
     p.add_argument("--elements", type=int, default=262144)
@@ -122,6 +123,8 @@ def _bench(cfg, args):
     from .optim.precision import precision_dtype
     from .parallel.topology import Mesh, select_device
 
+    if args.graph and args.suite != "kernels":
+        raise ValueError("--graph is only available for kernel benchmarks")
     if args.suite == "comm":
         with Mesh.start(
             ParallelConfig(dp=int(os.getenv("WORLD_SIZE", "1"))), cfg.train.device
@@ -129,6 +132,13 @@ def _bench(cfg, args):
             report = benchmark.communication(
                 mesh, args.elements, args.warmup, args.repeats, args.host_size
             )
+            if mesh.rank == 0:
+                _print(report, args.out)
+    elif args.suite == "training":
+        from .throughput import training
+
+        with Mesh.start(cfg.parallel, cfg.train.device) as mesh:
+            report = training(cfg, mesh, args.warmup, args.repeats)
             if mesh.rank == 0:
                 _print(report, args.out)
     elif args.suite == "precision":
@@ -159,6 +169,7 @@ def _bench(cfg, args):
                 args.warmup,
                 args.repeats,
                 args.backward,
+                args.graph,
             ),
             args.out,
         )
@@ -216,7 +227,10 @@ def execute(args: argparse.Namespace) -> None:
                 )
             train(cfg)
         else:
-            _bench(cfg, args)
+            from .trainer import execution_policy
+
+            with execution_policy(cfg):
+                _bench(cfg, args)
     elif cmd == "simulate":
         from .parallel.schedule import plan
 

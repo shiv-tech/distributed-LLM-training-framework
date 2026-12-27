@@ -163,6 +163,12 @@ def _hybrid(mesh):
         for _ in range(2):
             ref = expected.step(global_source.next())
             row = actual.step(local.next())
+            assert 0 <= row["pp_wait_seconds"] <= row["pp_elapsed_seconds"]
+            if mesh.device.type == "cuda" and mesh.pp.size > 1:
+                assert 0 <= row["pp_stream_wait_fraction"] <= 1.001
+                assert row["pp_stream_seconds"] > 0
+            else:
+                assert "pp_stream_seconds" not in row
             assert row["loss"] == pytest.approx(ref["loss"], abs=3e-6)
             assert row["grad_norm"] == pytest.approx(ref["grad_norm"], abs=1e-5)
             for stage in actual.stages.values():

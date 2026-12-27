@@ -57,6 +57,15 @@ def test_cpu_benchmark(tmp_path):
     assert all(r["median_ms"] > 0 for r in result["samples"])
 
 
+def test_graph_benchmark_rejects_cpu_and_other_suites(capsys):
+    with pytest.raises(SystemExit):
+        main(["bench", "kernels", "--set", "train.device=cpu", "--graph"])
+    assert "forward GPU" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main(["bench", "training", "--graph"])
+    assert "only available for kernel benchmarks" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("library", ["cutlass", "cublaslt"])
 def test_library_benchmarks_cannot_fallback(library, capsys):
     args = ["bench", "kernels", "--backend", library, "--set", "train.device=cpu"]

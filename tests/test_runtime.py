@@ -35,6 +35,7 @@ def test_hardware_scope_and_fabric_parsing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(torch.cuda, "device_count", forbidden)
     monkeypatch.setattr(torch.cuda, "get_device_properties", forbidden)
+    monkeypatch.setattr("titantrain.runtime._command", forbidden)
     assert hardware(torch.device("cpu")).gpus == []
 
 

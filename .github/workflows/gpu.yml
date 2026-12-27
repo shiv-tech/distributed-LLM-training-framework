@@ -18,17 +18,25 @@ jobs:
           pip install -e '.[dev,native]'
       - name: Compile and test
         run: |
-          cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF -DTITANTRAIN_CUDA=ON -DTITANTRAIN_CUBLASLT=ON \
+          cmake -S . -B build -G Ninja -DBUILD_TESTING=ON -DTITANTRAIN_CUDA=ON -DTITANTRAIN_CUBLASLT=ON \
             -DCMAKE_CUDA_ARCHITECTURES=native -Dpybind11_DIR="$(python -m pybind11 --cmakedir)" \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build
+          ctest --test-dir build --output-on-failure
           export PYTHONPATH="$PWD/build:${PYTHONPATH:-}"
           python -c 'import _titantrain_cuda'
           pytest -q -m cuda
           titantrain train -c configs/gpu.toml
           bash scripts/benchmark.sh
           titantrain bench kernels --backend cublaslt --out runs/benchmarks/cublaslt.json
+      - name: Prepare portable measurements
+        run: |
+          for report in runs/benchmarks/*.json; do
+            if [[ "$report" != "runs/benchmarks/hardware.json" ]]; then
+              python scripts/share_measurements.py "$report" "runs/reports/$(basename "$report")"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: measurements
-          path: runs/benchmarks/*.json
+          path: runs/reports/*.json

@@ -9,6 +9,7 @@ import platform
 import re
 import shutil
 import subprocess
+import threading
 import weakref
 from collections import defaultdict
 from collections.abc import Callable, Iterator
@@ -195,24 +196,36 @@ class CudaReplay:
         self.specs = [TensorSpec.of(x) for x in args]
         self.inputs = [x.detach().clone() for x in args]
         self.device = args[0].device
-        self.graph = torch.cuda.CUDAGraph()
+        self.lock = threading.Lock()
         stream = torch.cuda.Stream(device=self.device)
         stream.wait_stream(torch.cuda.current_stream(self.device))
         with torch.cuda.device(self.device), torch.cuda.stream(stream):
+            self.graph = torch.cuda.CUDAGraph()
             for _ in range(3):
                 fn(*self.inputs)
             with torch.cuda.graph(self.graph, stream=stream):
                 self.output = fn(*self.inputs)
-        torch.cuda.current_stream(self.device).wait_stream(stream)
+            if not isinstance(self.output, Tensor) or self.output.device != self.device:
+                raise ValueError("capture must return a tensor on the input device")
+            self.last = stream.record_event()
 
     @torch.no_grad()
     def __call__(self, *args: Tensor) -> Tensor:
-        with torch.cuda.device(self.device):
-            for spec, static, value in zip(self.specs, self.inputs, args, strict=True):
+        with self.lock, torch.cuda.device(self.device):
+            for spec, value in zip(self.specs, args, strict=True):
                 spec.check(value)
+            stream = torch.cuda.current_stream(self.device)
+            stream.wait_event(self.last)
+            for static, value in zip(self.inputs, args, strict=True):
                 static.copy_(value)
+                static.record_stream(stream)
             self.graph.replay()
-            return self.output.clone()
+            result = self.output.clone()
+            self.output.record_stream(stream)
+            # A later caller on another stream must not overwrite a static input or
+            # output before the previous replay and its owned result copy have finished.
+            self.last = stream.record_event()
+            return result
 
 
 def memory_stats(device: torch.device) -> dict[str, int | float]:
@@ -348,7 +361,8 @@ def hardware(active: torch.device | None = None) -> Hardware:
                 )
             except OSError:
                 continue
-    topo = _command(["nvidia-smi", "topo", "-m"])
+    inspect_gpu = active is None or active.type == "cuda"
+    topo = _command(["nvidia-smi", "topo", "-m"]) if inspect_gpu else None
     nccl = None
     if indices and torch.distributed.is_nccl_available():
         with suppress(AttributeError, RuntimeError):
@@ -376,6 +390,8 @@ def hardware(active: torch.device | None = None) -> Hardware:
                 "--query-gpu=index,uuid,driver_version,pci.bus_id,pcie.link.gen.current,pcie.link.width.current",
                 "--format=csv",
             ]
-        ),
+        )
+        if inspect_gpu
+        else None,
         nccl,
     )

@@ -20,7 +20,8 @@ from .kernels.reference import OPS
 from .model import rotary_tables
 from .parallel.comm import hierarchical_all_reduce, ring_all_reduce, tree_all_reduce
 from .parallel.topology import Mesh
-from .runtime import hardware
+from .provenance import provenance
+from .runtime import CudaReplay, hardware
 from .trainer import Trainer
 
 
@@ -113,7 +114,10 @@ def kernels(
     warmup: int,
     repeats: int,
     backward: bool = False,
+    graph: bool = False,
 ) -> dict[str, Any]:
+    if graph and (device.type != "cuda" or backward or backend in {"cutlass", "cublaslt"}):
+        raise ValueError("CUDA Graph comparisons require forward GPU operators")
     if backend in {"cutlass", "cublaslt"}:
         if backward or dtype != torch.float32 or names != ["matmul"]:
             raise ValueError("library baselines require forward-only FP32 matmul")
@@ -149,13 +153,36 @@ def kernels(
                 {
                     "operation": name,
                     "backend": impl,
+                    "execution": "eager",
                     "max_abs_error": error,
                     "shapes": [list(x.shape) for x in inputs],
                     **timing,
                 }
             )
+            if graph:
+
+                def forward(*args, op=name, engine=impl, options=kwargs):
+                    return run(op, *args, backend=engine, **options)
+
+                replay = CudaReplay(forward, *inputs)
+                answer = replay(*inputs)
+                torch.testing.assert_close(answer, expected[0], atol=atol, rtol=rtol)
+                diff = (answer.float() - expected[0].float()).abs()
+                replay_time = measure(
+                    lambda call=replay, args=inputs: call(*args), device, warmup, repeats
+                )
+                report.append(
+                    {
+                        **report[-1],
+                        "execution": "cuda_graph",
+                        "max_abs_error": float(torch.nan_to_num(diff, nan=0.0).max()),
+                        **replay_time,
+                    }
+                )
+                del replay
     return {
         "type": "measured",
+        **provenance(),
         "hardware": hardware(device).to_dict(),
         "device": str(device),
         "dtype": str(dtype),
@@ -205,6 +232,7 @@ def communication(
         "warmup": warmup,
         "repeats": repeats,
         "samples": reports,
+        **provenance(),
         "hardware": hardware(mesh.device).to_dict(),
     }
 
@@ -259,4 +287,9 @@ def precision(cfg: Config, mesh: Mesh, steps: int = 5) -> dict[str, Any]:
         finally:
             trainer.close()
             del trainer
-    return {"type": "measured", "hardware": hardware(mesh.device).to_dict(), "samples": outputs}
+    return {
+        "type": "measured",
+        **provenance(),
+        "hardware": hardware(mesh.device).to_dict(),
+        "samples": outputs,
+    }

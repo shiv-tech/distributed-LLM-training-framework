@@ -41,6 +41,33 @@ def make_stages(cfg: Config, mesh: Mesh) -> nn.ModuleDict:
     return stages
 
 
+class StreamTimer:
+    """Record ordered compute-stream markers. Resolve once after the step's existing fence."""
+
+    def __init__(self, device: torch.device):
+        self.stream = torch.cuda.current_stream(device)
+        self.receives: list[tuple[torch.cuda.Event, torch.cuda.Event]] = []
+        self.start = self.mark()
+        self.end: torch.cuda.Event | None = None
+
+    def mark(self) -> torch.cuda.Event:
+        event = torch.cuda.Event(enable_timing=True)
+        event.record(self.stream)
+        return event
+
+    def report(self) -> dict[str, float]:
+        if self.end is None:
+            raise RuntimeError("pipeline timer is still active")
+        self.end.synchronize()
+        elapsed = self.start.elapsed_time(self.end)
+        waiting = sum(a.elapsed_time(b) for a, b in self.receives)
+        return {
+            "pp_stream_seconds": elapsed / 1000,
+            "pp_stream_wait_seconds": waiting / 1000,
+            "pp_stream_wait_fraction": waiting / elapsed if elapsed else 0.0,
+        }
+
+
 @dataclass
 class PipelineStats:
     operations: int = 0
@@ -48,6 +75,7 @@ class PipelineStats:
     simulated_idle_fraction: float = 0
     wait_seconds: float = 0
     elapsed_seconds: float = 0
+    timer: StreamTimer | None = None
 
     @property
     def wait_fraction(self) -> float:
@@ -65,9 +93,13 @@ class Pipeline:
     def _receive(self, edge: int, backward: bool, shape: tuple[int, ...]) -> Tensor:
         channel = self.mesh.channels[edge, backward]
         out = torch.empty(shape, device=self.mesh.device, dtype=torch.float32)
+        timer = self.stats.timer
+        left = timer.mark() if timer else None
         t = perf_counter()
         channel.recv(out, 1 - channel.index).wait()
         self.stats.wait_seconds += perf_counter() - t
+        if timer is not None and left is not None:
+            timer.receives.append((left, timer.mark()))
         return out
 
     def _send(self, x: Tensor, edge: int, backward: bool) -> Pending:
@@ -92,6 +124,8 @@ class Pipeline:
         live: dict[tuple[int, int], tuple[Tensor, Tensor]] = {}
         flights: list[tuple[int, Pending]] = []
         loss = torch.zeros((), device=self.mesh.device, dtype=torch.float32)
+        if train and p.pp > 1 and self.mesh.device.type == "cuda":
+            self.stats.timer = StreamTimer(self.mesh.device)
         start = perf_counter()
         for tick, e in timeline:
             self.stats.operations += 1
@@ -145,6 +179,8 @@ class Pipeline:
         if live:
             raise RuntimeError("unconsumed pipeline activations")
         self.mesh.pp.broadcast(loss, p.pp - 1)
+        if self.stats.timer is not None:
+            self.stats.timer.end = self.stats.timer.mark()
         self.stats.elapsed_seconds = perf_counter() - start
         return loss
 
