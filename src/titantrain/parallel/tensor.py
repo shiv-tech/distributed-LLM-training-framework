@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import torch
@@ -102,13 +103,22 @@ def shard_axis(p: Tensor) -> int | None:
 
 
 @torch.no_grad()
-def sync_replicas(module: nn.Module, group: Group, device: torch.device | None = None) -> None:
+def sync_replicas(
+    module: nn.Module,
+    group: Group,
+    device: torch.device | None = None,
+    gradient: Callable[[nn.Parameter], Tensor | None] | None = None,
+) -> None:
+    """Sum TP contributions to the same logical slice, including ZeRO-2 owner views."""
     for p in module.parameters():
-        if getattr(p, "_tt_partial", False) and p.grad is not None:
-            work = p.grad.to(device) if device is not None else p.grad
+        if not getattr(p, "_tt_partial", False):
+            continue
+        grad = gradient(p) if gradient else p.grad
+        if grad is not None and grad.numel():
+            work = grad.to(device) if device is not None else grad
             group.all_reduce(work)
-            if work is not p.grad:
-                p.grad.copy_(work)
+            if work is not grad:
+                grad.copy_(work)
 
 
 @torch.no_grad()

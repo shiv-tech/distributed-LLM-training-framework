@@ -11,6 +11,7 @@ from torch import Tensor, nn
 from ..parallel.data import bucket_plan
 from ..parallel.tensor import shard_axis
 from ..parallel.topology import Mesh
+from .gradients import GradientShards
 from .offload import MappedMoments
 from .shard import Layout, local_part
 
@@ -98,7 +99,9 @@ class Optimizer:
             self.slots[p] = Slot(name, p, weight, unique)
         if not self.slots:
             raise ValueError("optimizer has no trainable weights")
-        self.buckets = bucket_plan(list(self.slots), "bucket", int(mesh.config.bucket_mb * 1024**2))
+        capacity = max(1, int(mesh.config.bucket_mb * 1024**2))
+        self.buckets = bucket_plan(list(self.slots), "bucket", capacity)
+        self.partition = GradientShards(self.buckets, mesh.dp) if self.stage == 2 else None
         self.moments = None
         if mesh.config.nvme_dir:
             if self.kind == "sgd":
@@ -111,6 +114,8 @@ class Optimizer:
         self.ready = False
 
     def close(self) -> None:
+        if self.partition is not None:
+            self.partition.close()
         if self.moments is not None:
             for slot in self.slots.values():
                 slot.state = {}
@@ -122,29 +127,39 @@ class Optimizer:
             slot.grad = None
         self.ready = False
 
+    def arm(self) -> None:
+        """Allow stage 2 to release completed buckets in the final backward."""
+        if (
+            self.partition is not None
+            and self.mesh.dp.size > 1
+            and self.mesh.config.sync == "async"
+        ):
+            self.partition.arm()
+
+    def gradient(self, p: nn.Parameter) -> Tensor | None:
+        """Gradients used for TP and tied endpoint sums after prepare()."""
+        if self.partition is None:
+            return p.grad
+        return self.slots[p].grad if p in self.slots else None
+
     @torch.no_grad()
     def prepare(self) -> list[tuple[Tensor, bool]]:
-        """Finish stage-2 reduce-scatter. Inputs represent contributions to a global loss sum."""
+        """Drain outstanding reductions before issuing other DP or world collectives."""
         if self.ready:
             raise RuntimeError("gradients already prepared")
-        bad = torch.tensor(int(any(p.grad is None for p in self.slots)), device=self.mesh.device)
+        if self.partition is not None:
+            owners, missing = self.partition.finish()
+            for p, grad in owners.items():
+                self.slots[p].grad = grad
+        else:
+            missing = any(p.grad is None for p in self.slots)
+        bad = torch.tensor(int(missing), device=self.mesh.device)
         if self.mesh.world.all_reduce(bad).item():
             raise RuntimeError("unused trainable parameter detected")
-        dp = self.mesh.dp
-        if self.stage == 2:
-            for bucket in self.buckets:
-                layout = Layout(tuple(p.shape for p in bucket), dp.size)
-                packed = layout.pack([p.grad for p in bucket], self.mesh.device)
-                for p in bucket:
-                    p.grad = None
-                owner_grads = dp.reduce_scatter(packed).split(layout.widths)
-                for p, grad in zip(bucket, owner_grads, strict=True):
-                    slot = self.slots[p]
-                    slot.grad = grad[: slot.weight.numel()]
-        else:
+        if self.partition is None:
             for p, slot in self.slots.items():
                 assert p.grad is not None
-                slot.grad = local_part(p.grad, dp) if self.stage == 1 else p.grad.view(-1)
+                slot.grad = local_part(p.grad, self.mesh.dp) if self.stage == 1 else p.grad.view(-1)
         self.ready = True
         return [(s.grad, s.unique) for s in self.slots.values() if s.grad is not None]
 

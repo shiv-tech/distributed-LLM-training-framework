@@ -28,6 +28,8 @@ _METRICS = frozenset(
         "valid_tokens",
         "lr",
         "grad_norm",
+        "grad_buckets",
+        "grad_buckets_in_backward",
         "loss_scale",
         "skipped",
         "step_seconds",

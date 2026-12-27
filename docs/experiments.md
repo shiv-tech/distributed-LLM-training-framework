@@ -13,6 +13,7 @@ Start in the repository root after [installation](../README.md#quick-start). Pat
 | [gpu.toml](../configs/gpu.toml) | 1 | CUDA FP16 autocast with Triton operators |
 | [native.toml](../configs/native.toml) | 1 | FP32 10M decoder using the compiled CUDA extension for residuals, RMSNorm and SwiGLU |
 | [gloo.toml](../configs/gloo.toml) | 2 | CPU data parallelism, seven samples and bucket overlap |
+| [hybrid-cpu.toml](../configs/hybrid-cpu.toml) | 8 | Gloo, 2 × 2 × 2 parallelism, sequence sharding, stage-2 gradient buckets and uneven sample counts |
 | [interleaved.toml](../configs/interleaved.toml) | 2 | Virtual pipeline chunks |
 | [hybrid.toml](../configs/hybrid.toml) | 8 | DP 2 × TP 2 × PP 2 with sequence sharding |
 | [elastic.toml](../configs/elastic.toml) | Variable | Fixed global batch and reshardable optimizer |

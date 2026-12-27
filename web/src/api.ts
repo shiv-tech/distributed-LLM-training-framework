@@ -6,6 +6,8 @@ export type Sample = {
   valid_tokens: number;
   lr: number;
   grad_norm: number | null;
+  grad_buckets?: number;
+  grad_buckets_in_backward?: number;
   loss_scale: number;
   skipped: boolean;
   step_seconds: number;

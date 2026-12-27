@@ -1,0 +1,32 @@
+# Eight local CPU ranks exercise the same 3D layout as the GPU example.
+[model]
+preset = "1m"
+context = 32
+kv_heads = 1
+[parallel]
+dp = 2
+tp = 2
+pp = 2
+sequence = true
+placement = "dpt"
+schedule = "1f1b"
+zero = 2
+sync = "async"
+bucket_mb = 0.125
+timeout_s = 180
+validate_collectives = true
+[data]
+synthetic_samples = 43
+[train]
+device = "cpu"
+steps = 6
+micro_batch = 2
+global_batch = 15
+evaluate_every = 3
+eval_batches = 2
+deterministic = true
+decay = "constant"
+[run]
+output = "runs/hybrid-cpu"
+checkpoint_every = 3
+keep = 2

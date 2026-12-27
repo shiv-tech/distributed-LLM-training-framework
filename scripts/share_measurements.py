@@ -82,6 +82,8 @@ STEP = {
     "skipped",
     "loss_scale",
     "grad_norm",
+    "grad_buckets",
+    "grad_buckets_in_backward",
     "valid_tokens",
     "peak_allocated",
     "estimated_peak",

@@ -424,6 +424,12 @@ function Resources({
       percent(last.pp_stream_wait_fraction),
     ]);
   }
+  if (last.grad_buckets_in_backward != null && last.grad_buckets != null) {
+    activity.push([
+      "Buckets launched during backward",
+      number(last.grad_buckets_in_backward) + " / " + number(last.grad_buckets),
+    ]);
+  }
   const capacity: [string, string][] = [
     ["Stage estimate", memory(estimate)],
     ["Measured GPU peak", memory(last.peak_allocated)],

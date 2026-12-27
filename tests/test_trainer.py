@@ -154,7 +154,7 @@ def _hybrid(mesh):
     cfg = tiny(device=mesh.device.type)
     reference_mesh = Mesh(device=mesh.device)
     for zero in (0, 1, 2, 3):
-        mesh.config = replace(mesh.config, zero=zero)
+        mesh.config = replace(mesh.config, zero=zero, bucket_mb=0.002)
         parallel = replace(cfg, parallel=mesh.config)
         actual = Trainer(parallel, mesh)
         expected = Trainer(cfg, reference_mesh)
@@ -163,6 +163,12 @@ def _hybrid(mesh):
         for _ in range(2):
             ref = expected.step(global_source.next())
             row = actual.step(local.next())
+            if zero == 2:
+                assert row["grad_buckets"] > 1
+                if mesh.dp.size > 1 and mesh.config.chunks == 1:
+                    assert row["grad_buckets_in_backward"] == row["grad_buckets"]
+                elif mesh.dp.size == 1:
+                    assert row["grad_buckets_in_backward"] == 0
             assert 0 <= row["pp_wait_seconds"] <= row["pp_elapsed_seconds"]
             if mesh.device.type == "cuda" and mesh.pp.size > 1:
                 assert 0 <= row["pp_stream_wait_fraction"] <= 1.001
@@ -195,6 +201,17 @@ def test_hybrid(tmp_path, dp, tp, pp):
     if dp * tp * pp >= 8 and not os.getenv("TITANTRAIN_TEST_8"):
         pytest.skip("set TITANTRAIN_TEST_8=1 to run eight concurrent workers")
     launch(tmp_path, ParallelConfig(dp=dp, tp=tp, pp=pp, sequence=tp > 1, timeout_s=90), _hybrid)
+
+
+@pytest.mark.distributed
+def test_interleaved_dp_shards(tmp_path):
+    if not os.getenv("TITANTRAIN_TEST_8"):
+        pytest.skip("set TITANTRAIN_TEST_8=1 for four concurrent workers")
+    launch(
+        tmp_path,
+        ParallelConfig(dp=2, pp=2, chunks=2, schedule="interleaved", timeout_s=90),
+        _hybrid,
+    )
 
 
 @pytest.mark.cuda

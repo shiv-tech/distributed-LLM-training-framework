@@ -254,16 +254,16 @@ class Trainer:
         subtotal = self.pipeline.run(
             batch.microbatches,
             self.scaler.scale / valid,
-            last_backward=self.reducer.arm if self.reducer else None,
+            last_backward=self.reducer.arm if self.reducer else self.optimizer.arm,
             context=self._context,
         )
         with region("synchronize"):
             if self.reducer:
                 self.reducer.finish()
-            sync_replicas(self.stages, mesh.tp, mesh.device)
-            self.pipeline.sync_tied_gradients()
-            mean = mesh.dp.all_reduce(subtotal) / valid
             grads = self.optimizer.prepare()
+            sync_replicas(self.stages, mesh.tp, mesh.device, self.optimizer.gradient)
+            self.pipeline.sync_tied_gradients(self.optimizer.gradient)
+            mean = mesh.dp.all_reduce(subtotal) / valid
         with region("optimizer"):
             ok, norm = self.scaler.unscale_and_clip(grads, mesh, t.clip, mean)
             if ok:
@@ -281,6 +281,7 @@ class Trainer:
         seconds = mesh.world.all_reduce(elapsed, torch.distributed.ReduceOp.MAX).item()
         stats = self.pipeline.stats
         memory = memory_stats(mesh.device)
+        partition = self.optimizer.partition
         return {
             "step": self.progress.step,
             "updates": self.optimizer.steps,
@@ -300,6 +301,14 @@ class Trainer:
             **(stats.timer.report() if stats.timer else {}),
             "pp_peak_buffers": stats.peak_buffers,
             "pp_simulated_idle": stats.simulated_idle_fraction,
+            **(
+                {
+                    "grad_buckets": len(partition.buckets),
+                    "grad_buckets_in_backward": partition.launched_in_backward,
+                }
+                if partition is not None
+                else {}
+            ),
             "payload_bytes": self._payload() - initial_payload,
             **memory,
         }

@@ -74,8 +74,8 @@ When `kv_heads < T`, the KV projections are replicated. Each rank selects its co
 1. `BatchSource.next()` selects a deterministic global prefix of sample IDs. DP ranks take disjoint strides. TP and PP peers use the same list for a given DP coordinate. A short last batch pads missing rows with ignored labels, including ranks with no real rows.
 2. Every DP group sums the number `N` of valid labels across all microbatches. Empty effective batches are rejected. Each final stage backpropagates `loss_sum × scale / N`. Gradients are summed across DP. There is no second division by the data degree or accumulation count.
 3. [GradientReducer](../src/titantrain/parallel/data.py) groups trainable parameters in reverse registration order. `parameter`, `flat`, `bucket` and `async` choose reduction granularity and launch policy. In asynchronous mode post-accumulation hooks mark readiness on the last backward. A ready suffix cannot pass an earlier bucket. `finish()` drains outstanding work and votes on missing gradients. Its standalone `average=True` mode is for equal-weight local means.
-4. Replicated partial TP gradients and tied PP endpoint gradients are summed. The two copies of a tied table take identical updates. One copy counts toward the global norm.
-5. The optimizer prepares the local gradient slices. Every process unscales its gradients. It checks **all** replicas for nonfinite values and accumulates squared norms of **unique** slices in FP64. A world sum makes every rank agree on the clip factor and step decision.
+4. The optimizer drains any pending reduce-scatter operations and prepares local gradient slices. Replicated partial TP gradients and tied PP endpoint gradients are summed. The two copies of a tied table take identical updates. One copy counts toward the global norm.
+5. Every process unscales its gradients. It checks **all** replicas for nonfinite values and accumulates squared norms of **unique** slices in FP64. A world sum makes every rank agree on the clip factor and step decision.
 6. A successful update advances the optimizer's step clock. An overflow advances the consumed sample cursor and attempted step count while preserving weights, moments and the LR clock. Dynamic FP16 scaling halves on overflow and doubles after its configured streak of finite steps. FP32 parameters serve as the master copy under autocast.
 
 ## Pipeline scheduling
@@ -96,12 +96,20 @@ The [executor](../src/titantrain/parallel/pipeline.py) sends detached FP32 bound
 | --- | --- | --- |
 | 0 | Full local TP/PP weight, gradient and optimizer slots | DP gradient all-reduce |
 | 1 | Full weights and gradients, owned AdamW moments | DP all-reduce then all-gather updated weight slices |
-| 2 | Full weights, owned gradients after reduction and owned moments | Pack by owner, reduce-scatter, drop full gradients, all-gather weights. A full pre-reduction gradient peak remains |
+| 2 | Full weights, owned gradients after reduction and owned moments | Pack by owner, reduce-scatter, drop full gradients, all-gather weights. Async mode starts ready buckets during the final backward |
 | 3 | Owned weight, gradient and moment slices | Per-unit weight all-gather, optional next-unit prefetch, rematerialization during backward and gradient reduce-scatter |
 
 [Layout](../src/titantrain/optim/shard.py) uses `ceil(numel / dp)` elements per owner per parameter. Padding is removed on reconstruction. A stage-3 execution unit is the input embedding, a decoder block or the output projection. `ParameterShards` retains a single owner for aliased parameters, substitutes temporary gathered tensors using `torch.func.functional_call` and relies on non-reentrant checkpointing to evict saved intermediates. Its custom autograd function reduce-scatters contributions to the owners. Recompute and prefetch trade arithmetic and live workspace for smaller persistent allocations.
 
 [Optimizer](../src/titantrain/optim/engine.py) implements SGD, Adam and AdamW arithmetic. Stages 1–3 use AdamW. CPU optimizer mode transfers each local update to the host. Parameter offload requires stage 3. `nvme_dir` puts the two FP32 moment arrays in a private file-backed mapping. The OS controls paging and writeback. There is no direct-storage or guaranteed resident-memory reduction claim. Keep checkpoints on durable storage and reserve scratch space separately.
+
+### Stage 2 overlap
+
+With `parallel.sync="async"` and multiple DP workers, [GradientShards](../src/titantrain/optim/gradients.py) arms hooks immediately before the last local backward event. The first microbatches accumulate locally. Hooks then mark each gradient ready. A worker packs consecutive ready buckets in the same fixed order as its peers. It releases the full gradients upon packing and keeps one packed reduction in flight. Each received flat buffer backs the optimizer's local gradient views. Padding, including an owner's entire slice for tiny tensors, is excluded from the update.
+
+`Optimizer.prepare()` issues any remaining reductions, then checks for missing gradients across the world. A missing parameter contributes zeros to the reduction before all workers reject the update. Every member of a TP line or tied endpoint pair has the same DP coordinate, so those later sums operate on matching owner slices. `parallel.sync="bucket"` defers all stage-2 reductions to `prepare()`. The other non-async settings use this same fallback for stage 2.
+
+During accumulation, full gradient storage can still be live. Earlier virtual chunks in an interleaved schedule may also have to wait for `prepare()`. Planning retains a full-gradient allowance for both cases. The [optimizer tests](../tests/test_optimizer.py) check release before input gradients, startup order, empty owners, missing parameters and numerical agreement with AdamW.
 
 ## Runtime utilities
 

@@ -187,7 +187,9 @@ class Pipeline:
         return loss
 
     @torch.no_grad()
-    def sync_tied_gradients(self) -> None:
+    def sync_tied_gradients(
+        self, gradient: Callable[[nn.Parameter], Tensor | None] | None = None
+    ) -> None:
         """Treat the first and last copies as one logical weight for the optimizer."""
         ends = self.mesh.endpoints
         if ends is None or not self.config.model.tie_embeddings:
@@ -195,9 +197,12 @@ class Pipeline:
         index = 0 if ends.index == 0 else self.mesh.config.pp * self.mesh.config.chunks - 1
         p = self.stages[str(index)].tied_parameter()
         if p is not None and p.requires_grad:
-            if p.grad is None:
+            grad = gradient(p) if gradient else p.grad
+            if grad is None:
                 raise RuntimeError("missing gradient on a tied endpoint")
-            work = p.grad.to(self.mesh.device)
+            if not grad.numel():
+                return
+            work = grad.to(self.mesh.device)
             ends.all_reduce(work)
-            if work is not p.grad:
-                p.grad.copy_(work)
+            if work is not grad:
+                grad.copy_(work)

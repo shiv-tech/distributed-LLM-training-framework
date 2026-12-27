@@ -102,6 +102,71 @@ def _zero(mesh):
             reducer.close()
 
 
+def _stage_two_overlap(mesh):
+    torch.manual_seed(9)
+    model = torch.nn.Sequential(torch.nn.Linear(3, 7), torch.nn.Tanh(), torch.nn.Linear(7, 1))
+    ref = torch.nn.Sequential(torch.nn.Linear(3, 7), torch.nn.Tanh(), torch.nn.Linear(7, 1))
+    ref.load_state_dict(model.state_dict())
+    oracle = torch.optim.AdamW(ref.parameters(), lr=0.002, weight_decay=0.1)
+    opt = Optimizer(model, mesh)
+    assert opt.partition is not None and len(opt.buckets) == 4
+    # The output bias is a scalar. One of the two owners receives an empty slice.
+    for step in range(3):
+        x = torch.randn(10, 3)
+        local = x[mesh.dp.index :: mesh.dp.size]
+        opt.zero_grad()
+        oracle.zero_grad()
+        (ref(x).square().sum() / 10).backward()
+        before = mesh.dp.calls["reduce_scatter"]
+        (model(local[:2]).square().sum() / 10).backward()
+        assert mesh.dp.calls["reduce_scatter"] == before
+        assert all(p.grad is not None for p in model.parameters())
+        if step != 1:
+            opt.arm()
+            with pytest.raises(RuntimeError, match="already armed"):
+                opt.arm()
+        # Confirm that an upper layer releases its full gradients before
+        # backward reaches the input layer.
+        observed = []
+        inputs = local[2:].clone().requires_grad_()
+        inputs.register_hook(lambda _grad, seen=observed: seen.append(model[2].weight.grad is None))
+        (model(inputs).square().sum() / 10).backward()
+        assert observed == [step != 1]
+        assert mesh.dp.calls["reduce_scatter"] == before + (0 if step == 1 else 4)
+        opt.prepare()
+        assert opt.partition.launched_in_backward == (0 if step == 1 else 4)
+        assert mesh.dp.calls["reduce_scatter"] == before + 4
+        assert all(p.grad is None for p in model.parameters())
+        for actual, expected in zip(model.parameters(), ref.parameters(), strict=True):
+            torch.testing.assert_close(opt.gradient(actual), local_part(expected.grad, mesh.dp))
+        opt.step(0.002)
+        oracle.step()
+        for actual, expected in zip(model.parameters(), ref.parameters(), strict=True):
+            torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
+    # A rank with an unused output layer must still match DP collective order.
+    opt.zero_grad()
+    opt.arm()
+    if mesh.rank:
+        model(x).sum().backward()
+    else:
+        model[0](x).sum().backward()
+    with pytest.raises(RuntimeError, match="unused"):
+        opt.prepare()
+    opt.close()
+    model.zero_grad(set_to_none=True)
+    model(x).sum().backward()
+    assert all(p.grad is not None for p in model.parameters())
+
+
+@pytest.mark.distributed
+def test_async_gradient_sharding(tmp_path):
+    launch(
+        tmp_path,
+        ParallelConfig(dp=2, zero=2, bucket_mb=0.000001, timeout_s=60, validate_collectives=True),
+        _stage_two_overlap,
+    )
+
+
 def _dp(mesh):
     for strategy in ("parameter", "flat", "bucket", "async"):
         torch.manual_seed(1)
