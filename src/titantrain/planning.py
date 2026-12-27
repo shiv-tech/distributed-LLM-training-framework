@@ -70,6 +70,25 @@ def _counts(cfg: Config, rank: int) -> tuple[int, int, int]:
     return total, layers, largest
 
 
+def _adapters(cfg: Config, layers: int) -> tuple[int, int, int]:
+    """Return adapter scalars, replaced base scalars and packed buffer bytes."""
+    from .quantization import storage_bytes
+
+    m, p, t = cfg.model, cfg.parallel, cfg.train
+    query = m.dim // p.tp
+    kv = m.kv_heads * m.head_dim // (p.tp if m.kv_heads >= p.tp else 1)
+    up = m.hidden // p.tp
+    inputs = [query, up]
+    if m.activation == "swiglu":
+        inputs.append(up)
+    columns = inputs + ([kv, kv] if m.kv_heads >= p.tp else [])
+    extra = layers * t.lora_rank * sum(m.dim + width for width in columns)
+    if t.mode == "lora":
+        return extra, 0, 0
+    projections = [width * m.dim for width in (*inputs, kv, kv, query, up)]
+    return extra, layers * sum(projections), layers * sum(map(storage_bytes, projections))
+
+
 def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estimate, ...]:
     """Estimate each physical stage in pipeline order, including FP32 AMP masters."""
     m, p, t = cfg.model, cfg.parallel, cfg.train
@@ -84,10 +103,15 @@ def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estima
     estimates = []
     for rank in range(p.pp):
         count, layers, unit = _counts(cfg, rank)
+        trainable, packed = count, 0
+        if t.mode in {"lora", "qlora"}:
+            trainable, replaced, packed = _adapters(cfg, layers)
+            count += trainable - replaced
+            unit += trainable // layers
         weights = math.ceil(count / (p.dp if p.zero == 3 else 1)) * 4
         # Stage 2 still has a full gradient peak before its packed reduction.
-        grad = weights
-        states = 0 if t.optimizer == "sgd" else 8 * math.ceil(count / (p.dp if p.zero else 1))
+        grad = math.ceil(trainable / (p.dp if p.zero == 3 else 1)) * 4
+        states = 0 if t.optimizer == "sgd" else 8 * math.ceil(trainable / (p.dp if p.zero else 1))
         host = 0
         if p.host_optimizer:
             host += states
@@ -95,6 +119,7 @@ def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estima
         if p.parameter_cpu:
             host += weights + grad
             weights = grad = 0
+        weights += packed
         checkpointed = (
             layers if p.zero == 3 else (math.ceil(layers / t.recompute) if t.recompute else 0)
         )
@@ -105,10 +130,11 @@ def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estima
         if t.offload_activations:
             host += activations
             activations = live * residual
-        bucket = min(count * 4, int(p.bucket_mb * 1024**2))
+        exchanged = count if p.zero == 3 else trainable
+        bucket = min(exchanged * 4, int(p.bucket_mb * 1024**2))
         comm = 0
         if p.dp > 1:
-            comm = count * 4 if p.zero < 2 else 2 * max(bucket, unit * 4)
+            comm = exchanged * 4 if p.zero < 2 else 2 * max(bucket, unit * 4)
         if p.tp > 1:
             comm += 2 * mb * m.context * m.dim * 4
         if p.pp > 1:
@@ -117,7 +143,7 @@ def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estima
         workspace = max(projected, logits * 3, unit * 4)
         if p.zero == 3:
             workspace += unit * 4 * (3 + int(p.prefetch))
-        dp_bytes = int(count * 4 * (p.dp - 1) / p.dp * (3 * batches if p.zero == 3 else 2))
+        dp_bytes = int(exchanged * 4 * (p.dp - 1) / p.dp * (3 * batches if p.zero == 3 else 2))
         tp_bytes = int(8 * layers * mb * m.context * m.dim * width * (p.tp - 1) / p.tp * batches)
         pp_bytes = 2 * residual * batches * p.chunks if p.pp > 1 else 0
         estimates.append(

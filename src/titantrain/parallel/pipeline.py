@@ -35,7 +35,7 @@ def make_stages(cfg: Config, mesh: Mesh) -> nn.ModuleDict:
             recompute=cfg.train.recompute,
         )
         # For stage 3, partition host weights before moving the owned slices to CUDA.
-        if p.zero != 3:
+        if p.zero != 3 and cfg.train.mode != "qlora":
             stage.place(mesh.device)
         stages[str(i)] = stage
     return stages

@@ -11,7 +11,7 @@ from titantrain.trainer import train
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["sft", "lora", "continue", "full"])
+    parser.add_argument("mode", choices=["sft", "lora", "qlora", "continue", "full"])
     parser.add_argument("--base", type=Path, default=Path("runs/text/weights.pt"))
     args = parser.parse_args()
     cfg = Config.load("configs/text.toml")

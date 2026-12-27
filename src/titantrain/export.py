@@ -14,6 +14,7 @@ from .checkpoint import CheckpointError, Checkpoints, _durable
 from .config import Config, ParallelConfig
 from .model import Transformer
 from .parallel.topology import Coordinate, Mesh, coordinates
+from .quantization import FIELDS, unpack
 
 
 def _consolidate(store: Checkpoints, manifest: dict) -> dict:
@@ -32,6 +33,13 @@ def _consolidate(store: Checkpoints, manifest: dict) -> dict:
                 cfg = Config.from_dict(state["config"])
                 axes = state["axes"]
                 shapes = state["shapes"]
+                for prefix, (form, axis) in state.get("packed", {}).items():
+                    # Quantized buffers are TP local but replicated along DP at every stage.
+                    buffers = [state["model"].pop(f"{prefix}.{k}") for k in FIELDS]
+                    key = f"{prefix}.weight"
+                    axes[key] = axis
+                    if owner == 0:
+                        group.setdefault(key, []).append(unpack(form, *buffers))
                 for key, value in state["model"].items():
                     slices.setdefault(key, []).append(value)
                 del state
@@ -49,7 +57,7 @@ def _consolidate(store: Checkpoints, manifest: dict) -> dict:
             result[name] = shards[0] if axis is None else torch.cat(shards, dim=axis)
     if cfg is None:
         raise CheckpointError("empty checkpoint")
-    if cfg.train.mode == "lora":
+    if cfg.train.mode in {"lora", "qlora"}:
         result = merge_lora(result, cfg.train.lora_alpha)
     if cfg.model.tie_embeddings:
         if not torch.equal(result["embedding.tokens.weight"], result["output.head.weight"]):

@@ -132,8 +132,15 @@ class Trainer:
             for stage in self.stages.values():
                 load_full_weights(stage, initial["weights"], mesh.tp)
             del initial
-        if t.mode == "lora":
+        if t.mode in {"lora", "qlora"}:
             inject_lora(self.stages, t.lora_rank, t.lora_alpha, t.seed)
+        if t.mode == "qlora":
+            from .quantization import compress_projections
+
+            compress_projections(self.stages)
+            if p.zero != 3:
+                for stage in self.stages.values():
+                    stage.place(mesh.device)
         if p.zero == 3:
             # Initialization is deterministic by logical parameter name before DP partitioning.
             shards = ParameterShards(mesh)
@@ -189,7 +196,7 @@ class Trainer:
             or old.train.precision != self.cfg.train.precision
             or old.parallel.sequence != self.cfg.parallel.sequence
             or (
-                old.train.mode == "lora"
+                old.train.mode in {"lora", "qlora"}
                 and (old.train.lora_rank, old.train.lora_alpha)
                 != (self.cfg.train.lora_rank, self.cfg.train.lora_alpha)
             )

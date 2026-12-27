@@ -70,11 +70,17 @@ def snapshot(
         n: tuple(getattr(p, "_tt_shape", p.shape))
         for n, p in model.named_parameters(remove_duplicate=False)
     }
+    packed = {}
+    if cfg.train.mode == "qlora":
+        from .quantization import packed_shapes
+
+        packed = packed_shapes(model)
     return {
         "version": VERSION,
         "config": cfg.to_dict(),
         "model": model.state_dict(),
         "shapes": shapes,
+        "packed": packed,
         "axes": {n: shard_axis(p) for n, p in model.named_parameters(remove_duplicate=False)},
         "optimizer": optimizer.state_dict(),
         "scaler": asdict(scaler),

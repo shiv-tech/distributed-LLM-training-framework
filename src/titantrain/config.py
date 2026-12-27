@@ -249,7 +249,7 @@ class TrainConfig:
         one_of("decay", self.decay, "constant linear cosine")
         one_of("device", self.device, "auto cuda cpu")
         one_of("kernel", self.kernel, "torch triton")
-        one_of("mode", self.mode, "pretrain continue full sft lora")
+        one_of("mode", self.mode, "pretrain continue full sft lora qlora")
         if self.mode != "pretrain" and not self.weights:
             raise ValueError("supply train.weights to initialize a continued or fine-tuning run")
 
@@ -325,6 +325,8 @@ class Config:
             raise ValueError("set global_batch to preserve effective batch under elastic DP")
         if t.kernel == "triton" and t.device == "cpu":
             raise ValueError("Triton training requires a supported CUDA GPU")
+        if t.kernel == "triton" and (m.head_dim > 128 or m.dim > 65536):
+            raise ValueError("Triton training requires head width <= 128 and model width <= 65536")
         if p.zero and t.optimizer != "adamw":
             raise ValueError("sharded optimization supports AdamW")
         if p.nvme_dir and t.optimizer == "sgd":
