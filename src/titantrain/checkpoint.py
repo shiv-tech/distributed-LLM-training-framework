@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -95,13 +96,30 @@ def snapshot(
     }
 
 
-def _freeze(obj: Any) -> Any:
+def _freeze(obj: Any, copies: dict[tuple, Tensor] | None = None) -> Any:
+    # state_dict exposes the same tied embedding through distinct Tensor views. An
+    # exact alias should cost one host buffer and one serialized tensor storage.
+    if copies is None:
+        copies = {}
     if isinstance(obj, Tensor):
-        return obj.detach().to("cpu", copy=True)
+        if obj.layout != torch.strided or not obj.numel():
+            return obj.detach().to("cpu", copy=True)
+        view = (
+            obj.device,
+            obj.dtype,
+            obj.data_ptr(),
+            obj.shape,
+            obj.stride(),
+            obj.is_conj(),
+            obj.is_neg(),
+        )
+        if view not in copies:
+            copies[view] = obj.detach().to("cpu", copy=True)
+        return copies[view]
     if isinstance(obj, dict):
-        return {k: _freeze(v) for k, v in obj.items()}
+        return {k: _freeze(v, copies) for k, v in obj.items()}
     if isinstance(obj, (tuple, list)):
-        return type(obj)(_freeze(v) for v in obj)
+        return type(obj)(_freeze(v, copies) for v in obj)
     return obj
 
 
@@ -197,6 +215,22 @@ class S3Mirror:
         finally:
             body.close()
 
+    def retained(self, tag: str, name: str, entry: dict) -> bool:
+        """Use a server-provided full-object SHA-256 if available, else hash a GET."""
+        try:
+            metadata = self.client.head_object(
+                Bucket=self.bucket, Key=self.key(tag, name), ChecksumMode="ENABLED"
+            )
+        except Exception:
+            # Some compatible stores support GET but do not implement checksum-mode HEAD.
+            return self.valid(tag, name, entry)
+        if metadata["ContentLength"] != entry["size"]:
+            return False
+        checksum = metadata.get("ChecksumSHA256", "")
+        if len(checksum) == 44 and metadata.get("ChecksumType") != "COMPOSITE":
+            return checksum == base64.b64encode(bytes.fromhex(entry["sha256"])).decode()
+        return self.valid(tag, name, entry)
+
     def manifests(self) -> Iterator[str]:
         pager = self.client.get_paginator("list_objects_v2")
         for page in pager.paginate(Bucket=self.bucket, Prefix=self.prefix + "/"):
@@ -240,6 +274,8 @@ class Checkpoints:
         self.mirror = S3Mirror(s3) if s3 else None
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="checkpoint")
         self.pending: tuple[str, Future] | None = None
+        self._background_cleanup = False
+        self._cleanup: Future | None = None
         self.last_tag: str | None = None
 
     @property
@@ -270,6 +306,7 @@ class Checkpoints:
         tag = f"step-{step:012d}-{stamp_id}"
         # Never let background writes race a subsequent optimizer update or RNG change.
         payload = _freeze(state)
+        self._background_cleanup = asynchronous
         self.pending = tag, self.pool.submit(_retry, lambda: self._write(tag, payload))
         if not asynchronous:
             self.finish()
@@ -324,10 +361,23 @@ class Checkpoints:
             raise CheckpointError("manifest publication failed")
         self.last_tag = tag
         if self.mesh.rank == 0:
-            try:
-                self._prune()
-            except Exception:
-                logger.exception("retention failed. Committed generation is intact")
+            if self._background_cleanup:
+                # Serialize retention ahead of the next local write without holding up
+                # training on remote reads. This thread never participates in collectives.
+                self._cleanup = self.pool.submit(self._retain)
+            else:
+                self._retain()
+
+    def _retain(self) -> None:
+        try:
+            self._prune()
+        except Exception:
+            logger.exception("retention failed. Committed generation is intact")
+
+    def _wait_cleanup(self) -> None:
+        if self._cleanup is not None:
+            self._cleanup.result()
+            self._cleanup = None
 
     def _tags(self) -> list[str]:
         if self.mirror:
@@ -367,6 +417,7 @@ class Checkpoints:
 
     def verify(self, *, all_generations: bool = False) -> dict[str, Any]:
         """Read only bytes and JSON, checking committed generations newest first."""
+        self._wait_cleanup()
         records: list[dict[str, Any]] = []
         tags = self._tags()
         mirror = self.mirror
@@ -417,9 +468,11 @@ class Checkpoints:
             if directory.is_symlink():
                 continue
             if retained < self.keep:
-                # Never evict an older intact local snapshot to count a corrupt newer one.
-                if self.mirror or all(
-                    self._valid(directory / _filename(i), item)
+                # Warm caches cannot establish whether another machine could recover.
+                if all(
+                    self.mirror.retained(tag, _filename(i), item)
+                    if self.mirror
+                    else self._valid(directory / _filename(i), item)
                     for i, item in enumerate(m["shards"])
                 ):
                     retained += 1
@@ -456,6 +509,7 @@ class Checkpoints:
         return data
 
     def _collective_tags(self) -> list[str]:
+        self._wait_cleanup()
         mesh = self.mesh
         raw = b""
         if mesh.rank == 0:
@@ -472,6 +526,19 @@ class Checkpoints:
             else torch.empty(int(length), device=mesh.device, dtype=torch.uint8)
         )
         return json.loads(bytes(mesh.world.broadcast(buf).tolist()))
+
+    def require_fresh(self, directory: Path) -> None:
+        """Collectively protect existing metrics and generations before a fresh launch."""
+        tags = self._collective_tags()
+        fresh = not tags and not any(
+            (directory / name).exists()
+            for name in ("config.json", "metrics.jsonl", f"rank-{self.mesh.rank}.jsonl")
+        )
+        if not self._agree(fresh):
+            raise CheckpointError(
+                "existing run data or checkpoints. Use --resume or select a new run.output "
+                "and dedicated object-storage prefix"
+            )
 
     def restore(self) -> dict | None:
         """All ranks choose the same last-known-good manifest, or fail together."""

@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import threading
 from dataclasses import replace
 
 import numpy as np
@@ -87,6 +88,42 @@ def test_write_failures(tmp_path, monkeypatch):
         assert store.restore()["a"] == 2
 
 
+def test_tied_snapshot_copies_exact_aliases_once(tmp_path):
+    weight = torch.arange(9.0).view(3, 3)
+    with Checkpoints(tmp_path, Mesh()) as store:
+        store.save(1, {"head": weight, "embedding": weight.detach(), "other": weight.t()})
+        weight.zero_()
+        saved = store.restore()
+    assert saved["head"].data_ptr() == saved["embedding"].data_ptr()
+    assert saved["other"].data_ptr() != saved["head"].data_ptr()
+    torch.testing.assert_close(saved["head"], torch.arange(9.0).view(3, 3))
+    torch.testing.assert_close(saved["other"], saved["head"].t())
+
+
+def test_cleanup_is_off_training_thread_and_drained(tmp_path, monkeypatch):
+    running, release = threading.Event(), threading.Event()
+    owner = threading.get_ident()
+    with Checkpoints(tmp_path, Mesh(), keep=1) as store:
+        store.save(1, {"step": 1}, False)
+        prune = store._prune
+
+        def blocked():
+            if threading.get_ident() != owner:
+                running.set()
+            release.wait(5)
+            prune()
+
+        monkeypatch.setattr(store, "_prune", blocked)
+        store.save(2, {"step": 2})
+        store.finish()
+        try:
+            assert running.wait(5)
+            assert len(list(tmp_path.glob("*/manifest.json"))) == 2
+        finally:
+            release.set()
+        assert len(store.verify(all_generations=True)["generations"]) == 1
+
+
 def test_rng(tmp_path):
     device = torch.device("cpu")
     with Checkpoints(tmp_path, Mesh()) as store:
@@ -157,3 +194,34 @@ def test_s3_mirror(tmp_path, monkeypatch):
             key = mirror.mirror.key(mirror.last_tag, "rank-000000.pt")
             boto3.client("s3").put_object(Bucket="titan-test", Key=key, Body=b"bad")
             assert not mirror.verify()["valid"]
+
+
+@pytest.mark.integration
+def test_s3_retention_keeps_last_good_copy(tmp_path, monkeypatch):
+    moto = pytest.importorskip("moto")
+    import boto3
+
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    with moto.mock_aws():
+        client = boto3.client("s3")
+        client.create_bucket(Bucket="titan-retention")
+        uri = "s3://titan-retention/example"
+        with Checkpoints(tmp_path / "a", Mesh(), keep=2, s3=uri) as store:
+            first = store.save(1, {"i": 1}, False)
+            second = store.save(2, {"i": 2}, False)
+            key = store.mirror.key(second, "rank-000000.pt")
+            original = client.get_object(Bucket="titan-retention", Key=key)["Body"].read()
+            # Same length, different bytes. A warm local shard remains valid.
+            body = bytes([original[0] ^ 1]) + original[1:]
+            client.put_object(Bucket="titan-retention", Key=key, Body=body)
+            store.save(3, {"i": 3}, False)
+            assert first in store._tags()
+        with Checkpoints(tmp_path / "b", Mesh(), keep=2, s3=uri) as cold:
+            with pytest.raises(CheckpointError, match="--resume"):
+                cold.require_fresh(tmp_path / "b")
+            report = cold.verify(all_generations=True)
+            assert [item["valid"] for item in report["generations"]] == [True, False, True]
+            assert cold.restore()["i"] == 3
+            cold.save(4, {"i": 4}, False)
+            assert cold.verify(all_generations=True)["valid"]
+            assert len(cold._tags()) == 2

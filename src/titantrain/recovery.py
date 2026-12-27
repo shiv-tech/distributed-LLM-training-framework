@@ -7,8 +7,12 @@ import json
 import logging
 import math
 import os
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import BinaryIO
 
 import torch
 import torch.distributed as dist
@@ -18,6 +22,52 @@ from .monitor.files import atomic_json
 from .parallel.topology import Mesh
 
 logger = logging.getLogger(__name__)
+
+
+def _claim(directory: Path) -> BinaryIO:
+    """Hold an advisory writer lock. Preserve the inode so contenders lock the same file."""
+    directory.mkdir(parents=True, exist_ok=True)
+    handle = (directory / ".titantrain.lock").open("a+b")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            if handle.tell() == 0:
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return handle
+    except BaseException:
+        handle.close()
+        raise
+
+
+@contextmanager
+def single_writer(cfg: Config, mesh: Mesh) -> Iterator[None]:
+    """Rank zero owns the output directory until all of its writes have drained."""
+    directory = Path(cfg.run.output)
+    handle = None
+    failure = None
+    try:
+        if mesh.rank == 0:
+            try:
+                handle = _claim(directory)
+            except OSError as exc:
+                failure = exc
+        status = torch.tensor([int(failure is not None)], device=mesh.device)
+        if mesh.world.broadcast(status).item():
+            raise RuntimeError(
+                f"cannot lock {directory}. Check for an active writer or a filesystem error"
+            ) from failure
+        yield
+    finally:
+        if handle is not None:
+            handle.close()
 
 
 def _generation(cfg: Config) -> tuple[Path, int] | None:

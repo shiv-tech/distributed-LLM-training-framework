@@ -8,6 +8,7 @@ import pytest
 import torch
 from distributed_utils import launch
 
+from titantrain.checkpoint import CheckpointError
 from titantrain.config import (
     Config,
     DataConfig,
@@ -17,8 +18,26 @@ from titantrain.config import (
     TrainConfig,
 )
 from titantrain.parallel.topology import Mesh
-from titantrain.recovery import record_oom, restart_config
+from titantrain.recovery import record_oom, restart_config, single_writer
 from titantrain.trainer import train
+
+
+@pytest.mark.parametrize("interval", [0, 1])
+def test_new_launch_cannot_mix_outputs(tmp_path, interval):
+    cfg = Config(
+        model=ModelConfig(64, 8, 16, 2, 4, 1, 32),
+        train=TrainConfig(steps=1, device="cpu"),
+        run=RunConfig(str(tmp_path), checkpoint_every=interval),
+    )
+    with single_writer(cfg, Mesh()), pytest.raises(RuntimeError, match="active writer"):
+        train(cfg)
+    train(cfg)
+    before = {path: path.read_bytes() for path in tmp_path.iterdir() if path.is_file()}
+    with pytest.raises(CheckpointError, match="--resume"):
+        train(cfg)
+    assert all(path.read_bytes() == original for path, original in before.items())
+    if interval:
+        assert train(replace(cfg, run=replace(cfg.run, resume=True))).step == 1
 
 
 def test_restart_after_oom(tmp_path, monkeypatch):

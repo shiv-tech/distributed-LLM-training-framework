@@ -33,7 +33,7 @@ from .parallel.pipeline import Pipeline, make_stages
 from .parallel.tensor import load_full_weights, sync_replicas
 from .parallel.topology import Mesh
 from .planning import estimate
-from .recovery import record_oom, restart_config
+from .recovery import record_oom, restart_config, single_writer
 from .runtime import memory_stats, oom_report
 
 logger = logging.getLogger(__name__)
@@ -120,9 +120,12 @@ class Trainer:
         )
         self._checked_resume = False
         initial_state = None
-        if store is not None and cfg.run.resume:
-            initial_state = store.restore()
-            self._checked_resume = True
+        if store is not None:
+            if cfg.run.resume:
+                initial_state = store.restore()
+                self._checked_resume = True
+            else:
+                store.require_fresh(Path(cfg.run.output))
         _seed(t.seed)
         self.stages = make_stages(cfg, mesh)
         if t.weights and initial_state is None:
@@ -412,7 +415,11 @@ def train(cfg: Config, callbacks: tuple[Callback, ...] = ()) -> Progress:
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True)
     try:
-        with Mesh.start(cfg.parallel, cfg.train.device) as mesh, stop_signals() as stop:
+        with (
+            Mesh.start(cfg.parallel, cfg.train.device) as mesh,
+            stop_signals() as stop,
+            single_writer(cfg, mesh),
+        ):
             cfg = restart_config(replace(cfg, parallel=mesh.config), mesh)
             if mesh.rank == 0:
                 print(
