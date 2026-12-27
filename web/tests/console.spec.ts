@@ -44,6 +44,8 @@ test("read a standalone report and export worker data with the network disabled"
     }),
   ).toHaveCount(0);
   await verifyPlotWidths(page);
+  await page.getByRole("button", { name: /Checkpoints/ }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
   await page.getByRole("button", { name: "Steps", exact: true }).click();
   await expect(page.locator("tbody tr")).toHaveCount(32);
   await page.getByRole("button", { name: /decoder-swiglu/ }).click();

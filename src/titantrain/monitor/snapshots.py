@@ -1,11 +1,11 @@
 """Bounded read-only projections shared by the run API and portable reports."""
 
-import re
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .files import CHECKPOINT_TAG
 from .jobs import read_json
 from .trace import REGIONS
 
@@ -62,7 +62,7 @@ def checkpoint_summaries(path: Path) -> list[dict]:
         record = read_json(file)
         shards = record.get("shards")
         if (
-            re.fullmatch(r"step-[0-9]+", file.parent.name)
+            CHECKPOINT_TAG.fullmatch(file.parent.name)
             and record.get("tag") == file.parent.name
             and isinstance(shards, list)
             and shards

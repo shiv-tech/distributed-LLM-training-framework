@@ -54,9 +54,9 @@ def root(tmp_path):
         run / "plan.json", {"stages": [{"estimated_peak": 512}], "memory": {"estimated_peak": 512}}
     )
     atomic_json(
-        run / "checkpoints" / "step-00000002" / "manifest.json",
+        run / "checkpoints" / "step-000000000002-1234567890123456789" / "manifest.json",
         {
-            "tag": "step-00000002",
+            "tag": "step-000000000002-1234567890123456789",
             "shards": [{"size": 25, "path": "private-file"}],
         },
     )
@@ -113,7 +113,9 @@ def test_cli_export_embeds_only_selected_measurements(tmp_path, root, assets, mo
     assert details["name"] == "selected" and details["managed"] is False
     assert details["revision"] == "12345abc" and "source_sha256" not in details
     assert details["stage_estimates"] == [512] and details["gpus"][0]["name"] == "Test <GPU>"
-    assert details["checkpoints"] == [{"tag": "step-00000002", "shards": 1, "bytes": 25}]
+    assert details["checkpoints"] == [
+        {"tag": "step-000000000002-1234567890123456789", "shards": 1, "bytes": 25}
+    ]
     first, second = record["workers"]
     assert (
         first["rows"]

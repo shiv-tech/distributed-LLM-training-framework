@@ -1,8 +1,11 @@
-"""Training status publication shared by workers and the control plane."""
+"""On-disk conventions shared by workers and the control plane."""
 
 import json
 import os
+import re
 from pathlib import Path
+
+CHECKPOINT_TAG = re.compile(r"step-[0-9]{12,}-[0-9]{16,}")
 
 
 def atomic_json(path: Path, record: dict) -> None:

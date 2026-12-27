@@ -24,6 +24,7 @@ import torch
 from torch import Tensor, nn
 
 from .config import Config, ParallelConfig
+from .monitor.files import CHECKPOINT_TAG as TAG
 from .optim.engine import Optimizer
 from .optim.precision import LossScaler
 from .optim.reshard import reshard
@@ -31,7 +32,6 @@ from .parallel.tensor import shard_axis
 from .parallel.topology import Coordinate, Mesh, coordinates
 
 VERSION = 1
-TAG = re.compile(r"step-[0-9]{12,}-[0-9]{16,}")
 logger = logging.getLogger(__name__)
 
 
