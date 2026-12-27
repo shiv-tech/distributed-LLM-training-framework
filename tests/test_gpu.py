@@ -91,6 +91,10 @@ def test_library_mm(library):
                 pytest.skip(str(exc))
             raise
         torch.testing.assert_close(actual, a @ b, atol=2e-4, rtol=2e-4)
+    from titantrain.benchmark import kernels
+
+    result = kernels(a.device, library, a.dtype, ["matmul"], 41, 55, 1, 2)
+    assert [row["backend"] for row in result["samples"]] == ["torch", library]
 
 
 def test_cuda_runtime():

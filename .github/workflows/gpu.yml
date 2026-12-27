@@ -27,6 +27,7 @@ jobs:
           pytest -q -m cuda
           titantrain train -c configs/gpu.toml
           bash scripts/benchmark.sh
+          titantrain bench kernels --backend cublaslt --out runs/benchmarks/cublaslt.json
       - uses: actions/upload-artifact@v4
         with:
           name: measurements

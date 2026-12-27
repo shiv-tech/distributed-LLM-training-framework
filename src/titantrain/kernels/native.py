@@ -77,4 +77,8 @@ def library_mm(a, b, library="cublaslt"):
     """Optional independent forward baselines. Time includes any descriptor setup."""
     if library not in {"cutlass", "cublaslt"} or a.ndim != 2 or b.ndim != 2:
         raise ValueError("expected two matrices and library cutlass or cublaslt")
+    if not a.is_cuda or a.device != b.device or a.dtype != torch.float32 or b.dtype != a.dtype:
+        raise ValueError("expected two FP32 matrices on one CUDA device")
+    if not a.numel() or not b.numel() or a.shape[1] != b.shape[0]:
+        raise ValueError("invalid matrix multiplication dimensions")
     return _call(library, a.contiguous(), b.contiguous())

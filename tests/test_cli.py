@@ -57,6 +57,17 @@ def test_cpu_benchmark(tmp_path):
     assert all(r["median_ms"] > 0 for r in result["samples"])
 
 
+@pytest.mark.parametrize("library", ["cutlass", "cublaslt"])
+def test_library_benchmarks_cannot_fallback(library, capsys):
+    args = ["bench", "kernels", "--backend", library, "--set", "train.device=cpu"]
+    with pytest.raises(SystemExit):
+        main(args)
+    assert "require a CUDA device" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main([*args, "--backward"])
+    assert "forward-only" in capsys.readouterr().err
+
+
 def test_cli_end_to_end(tmp_path, capsys):
     txt = tmp_path / "train.txt"
     txt.write_text("hello there\n" * 12)

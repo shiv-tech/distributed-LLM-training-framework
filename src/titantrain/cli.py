@@ -88,7 +88,9 @@ def parser() -> argparse.ArgumentParser:
     p = commands.add_parser("bench", help="run measured comparison benchmarks")
     _experiment(p)
     p.add_argument("suite", choices=("kernels", "comm", "precision"))
-    p.add_argument("--backend", choices=("torch", "native", "triton"), default="torch")
+    p.add_argument(
+        "--backend", choices=("torch", "native", "triton", "cublaslt", "cutlass"), default="torch"
+    )
     p.add_argument("--ops", default="", help="comma-separated kernel names")
     p.add_argument("--rows", type=int, default=37)
     p.add_argument("--width", type=int, default=58)
@@ -140,6 +142,8 @@ def _bench(cfg, args):
             from .kernels.native import SUPPORTED
 
             names = sorted(SUPPORTED)
+        elif args.backend in ("cublaslt", "cutlass"):
+            names = ["matmul"]
         if args.ops:
             names = args.ops.split(",")
         _print(

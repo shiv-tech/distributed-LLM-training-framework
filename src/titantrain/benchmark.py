@@ -114,12 +114,21 @@ def kernels(
     repeats: int,
     backward: bool = False,
 ) -> dict[str, Any]:
+    if backend in {"cutlass", "cublaslt"}:
+        if backward or dtype != torch.float32 or names != ["matmul"]:
+            raise ValueError("library baselines require forward-only FP32 matmul")
+        if device.type != "cuda":
+            raise ValueError("library baselines require a CUDA device")
     report = []
     for name in names:
         inputs, kwargs = case(name, device, dtype, rows, width)
         floats = tuple(x.requires_grad_(backward) for x in inputs if x.is_floating_point())
 
         def sample(impl, op=name, args=inputs, opts=kwargs, variables=floats):
+            if impl in {"cutlass", "cublaslt"}:
+                from .kernels.native import library_mm
+
+                return (library_mm(*args, library=impl),)
             y = run(op, *args, backend=impl, **opts)
             if backward:
                 return torch.autograd.grad(y, variables, torch.ones_like(y))
