@@ -11,7 +11,7 @@ pytestmark = [
 ]
 
 
-def compile_cuda(fn, types, *constants):
+def compile_cuda(fn, types, *constants, stages=1):
     import triton
     from triton.backends.compiler import GPUTarget
     from triton.compiler import ASTSource
@@ -22,9 +22,22 @@ def compile_cuda(fn, types, *constants):
     fixed = dict(zip(names[len(runtime) :], constants, strict=True))
     source = ASTSource(fn, signature=sig, constexprs=fixed)
     module = triton.compile(
-        source, target=GPUTarget("cuda", sm, 32), options={"num_stages": 1, "num_warps": 4}
+        source, target=GPUTarget("cuda", sm, 32), options={"num_stages": stages, "num_warps": 4}
     )
     assert module.asm["cubin"] and ".entry" in module.asm["ptx"]
+    return module.asm["ptx"]
+
+
+@pytest.mark.skipif(sm < 90, reason="FP8 research target requires SM90 or later")
+@pytest.mark.parametrize("lhs", ["fp8e4nv", "fp8e5"])
+def test_fp8_projection_codegen(lhs):
+    from titantrain.kernels.fp8 import STAGES, TILE
+    from titantrain.kernels.triton_ops import _mm
+
+    ptx = compile_cuda(_mm, f"*{lhs} *fp8e4nv *fp32 " + "i32 " * 7, TILE, TILE, TILE, stages=STAGES)
+    if sm == 90:
+        pair = "e4m3.e4m3" if lhs == "fp8e4nv" else "e5m2.e4m3"
+        assert any("mma" in line and pair in line for line in ptx.splitlines())
 
 
 @pytest.mark.parametrize("op", list(range(9)))

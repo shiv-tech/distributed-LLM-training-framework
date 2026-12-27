@@ -136,6 +136,8 @@ def _bench(cfg, args):
             _print(benchmark.precision(cfg, mesh, args.repeats), args.out)
     else:
         device = select_device(cfg.train.device)
+        if cfg.train.precision == "fp8":
+            raise ValueError("FP8 applies to training projections. Use bench precision")
         dtype = precision_dtype(cfg.train.precision, device)
         names = list(OPS)
         if args.backend == "native":

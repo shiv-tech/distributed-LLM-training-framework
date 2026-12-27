@@ -134,6 +134,10 @@ class Trainer:
             del initial
         if t.mode in {"lora", "qlora"}:
             inject_lora(self.stages, t.lora_rank, t.lora_alpha, t.seed)
+        if t.precision == "fp8":
+            from .kernels.fp8 import enable
+
+            enable(self.stages)
         if t.mode == "qlora":
             from .quantization import compress_projections
 

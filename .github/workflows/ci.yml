@@ -88,10 +88,11 @@ jobs:
         run: pytest -q tests/test_monitor.py tests/test_server.py
       - name: Check arithmetic in the Triton interpreter
         run: TRITON_INTERPRET=1 pytest -q tests/test_interpreter.py
-      - name: Compile for Turing and Ampere without running device code
+      - name: Compile for Turing, Ampere and Hopper without running device code
         run: |
           TITANTRAIN_COMPILE_SM=75 pytest -q tests/test_codegen.py
           TITANTRAIN_COMPILE_SM=80 pytest -q tests/test_codegen.py
+          TITANTRAIN_COMPILE_SM=90 pytest -q tests/test_codegen.py
   native:
     runs-on: ubuntu-24.04
     steps:

@@ -149,12 +149,18 @@ class ColumnParallelLinear(nn.Linear):
             raise ValueError("out_features must divide evenly over TP")
         super().__init__(in_features, out_features // group.size, bias=bias)
         self.group, self.gather_output, self.sequence = group, gather_output, sequence
+        self.fp8 = False
         mark(self.weight, 0)
         mark(self.bias, 0)
 
     def forward(self, x: Tensor, *, expanded: bool = False) -> Tensor:
         x = x if expanded else expand_input(x, self.group, self.sequence)
-        y = F.linear(x, self.weight, self.bias)
+        if self.fp8:
+            from ..kernels.fp8 import linear
+
+            y = linear(x, self.weight, self.bias)
+        else:
+            y = F.linear(x, self.weight, self.bias)
         return gather(y, self.group) if self.gather_output else y
 
 
@@ -175,12 +181,19 @@ class RowParallelLinear(nn.Linear):
             raise ValueError("in_features must divide evenly over TP")
         super().__init__(in_features // group.size, out_features, bias=bias)
         self.group, self.input_is_parallel, self.sequence = group, input_is_parallel, sequence
+        self.fp8 = False
         mark(self.weight, 1)
         mark(self.bias, partial=sequence)
 
     def forward(self, x: Tensor) -> Tensor:
         local = x if self.input_is_parallel else scatter(x, self.group)
-        out = combine_output(F.linear(local, self.weight), self.group, self.sequence)
+        if self.fp8:
+            from ..kernels.fp8 import linear
+
+            partial = linear(local, self.weight)
+        else:
+            partial = F.linear(local, self.weight)
+        out = combine_output(partial, self.group, self.sequence)
         return out if self.bias is None else out + self.bias.to(out.dtype)
 
 

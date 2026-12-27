@@ -244,12 +244,14 @@ class TrainConfig:
             raise ValueError("min_lr must not exceed lr, and warmup must not exceed steps")
         if self.patience and not self.evaluate_every:
             raise ValueError("early stopping requires evaluate_every")
-        one_of("precision", self.precision, "fp32 fp16 bf16")
+        one_of("precision", self.precision, "fp32 fp16 bf16 fp8")
         one_of("optimizer", self.optimizer, "sgd adam adamw")
         one_of("decay", self.decay, "constant linear cosine")
         one_of("device", self.device, "auto cuda cpu")
         one_of("kernel", self.kernel, "torch triton")
         one_of("mode", self.mode, "pretrain continue full sft lora qlora")
+        if self.precision == "fp8" and self.mode == "qlora":
+            raise ValueError("QLoRA replaces the projections used by FP8. Use bf16, fp16 or fp32")
         if self.mode != "pretrain" and not self.weights:
             raise ValueError("supply train.weights to initialize a continued or fine-tuning run")
 

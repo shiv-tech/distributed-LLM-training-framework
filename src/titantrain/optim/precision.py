@@ -14,6 +14,13 @@ from ..parallel.topology import Mesh
 
 
 def precision_dtype(name: str, device: torch.device) -> torch.dtype:
+    if name == "fp8":
+        from ..kernels.fp8 import available
+
+        if not available(device):
+            raise ValueError("FP8 training requires NVIDIA SM90 or newer and Triton")
+        # Projection operands are quantized explicitly. All other autocast work uses BF16.
+        return torch.bfloat16
     if name == "fp16" and device.type != "cuda":
         raise ValueError("fp16 AMP requires CUDA. For CPU use fp32 or bf16")
     if (

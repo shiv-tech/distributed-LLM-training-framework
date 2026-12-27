@@ -214,7 +214,14 @@ def precision(cfg: Config, mesh: Mesh, steps: int = 5) -> dict[str, Any]:
         raise ValueError("precision comparison uses one worker and at least one step")
     outputs: list[dict[str, Any]] = []
     reference: Tensor | None = None
-    for name in ("fp32", "fp16", "bf16"):
+    names = ["fp32", "fp16", "bf16"]
+    if cfg.train.precision == "fp8":
+        from .kernels.fp8 import available
+
+        if not available(mesh.device):
+            raise ValueError("FP8 comparison requires NVIDIA SM90 or newer and Triton")
+        names.append("fp8")
+    for name in names:
         if name == "fp16" and mesh.device.type != "cuda":
             outputs.append({"precision": name, "skipped": "requires CUDA"})
             continue
