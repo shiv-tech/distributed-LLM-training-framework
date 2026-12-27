@@ -6,7 +6,6 @@ import json
 import logging
 import math
 import os
-import subprocess
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -14,25 +13,14 @@ from typing import Any
 
 import torch
 
-from .. import __version__
 from ..config import Config
 from ..parallel.topology import Mesh
 from ..planning import estimate_stages
+from ..provenance import provenance
 from ..runtime import hardware
 from .files import atomic_json as atomic_json
 
 log = logging.getLogger(__name__)
-
-
-def revision() -> str | None:
-    if os.getenv("TITANTRAIN_REVISION"):
-        return os.environ["TITANTRAIN_REVISION"]
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True, timeout=3, stderr=subprocess.DEVNULL
-        ).strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 class GPUCounters:
@@ -46,9 +34,20 @@ class GPUCounters:
 
             pynvml.nvmlInit()
             self.nvml = pynvml
-            index = device.index or 0
+            index = device.index if device.index is not None else torch.cuda.current_device()
             ids = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
-            gpu = ids[index] if len(ids) > index and ids[index] else str(index)
+            explicit = ids[index].strip() if len(ids) > index else ""
+            # CUDA and NVML ordinals may differ, especially with PCI reordering,
+            # device masks and containers. Prefer the actual runtime device UUID.
+            identity = getattr(torch.cuda.get_device_properties(index), "uuid", None)
+            if explicit.startswith("MIG-"):
+                gpu = explicit
+            elif identity:
+                gpu = str(identity)
+                if not gpu.startswith(("GPU-", "MIG-")):
+                    gpu = "GPU-" + gpu
+            else:
+                gpu = explicit or str(index)
             if gpu.isdigit():
                 self.handle = pynvml.nvmlDeviceGetHandleByIndex(int(gpu))
             else:
@@ -108,8 +107,7 @@ class Events:
             "coordinate": asdict(mesh.coord),
             "rank": mesh.rank,
             "local_rank": mesh.local_rank,
-            "version": __version__,
-            "revision": revision(),
+            **provenance(),
             "created": time.time(),
             "restart_count": self.restart_count,
         }

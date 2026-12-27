@@ -2,20 +2,50 @@
 
 import json
 import socket
+import sys
 import threading
 import urllib.request
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
 
 import pytest
 import torch
 
 from titantrain.config import Config, RunConfig
-from titantrain.monitor.events import Events, Profiler
+from titantrain.monitor.events import Events, GPUCounters, Profiler
 from titantrain.monitor.jobs import tail
 from titantrain.parallel.topology import Mesh
 
 ROW = {"step": 1, "loss": 2.75, "step_seconds": 0.03, "tokens_per_second": 126.0}
+
+
+@pytest.mark.parametrize(
+    ("visible", "identity", "expected"),
+    [
+        ("2,0", "ab12", "GPU-ab12"),
+        ("2,0", "GPU-ab12", "GPU-ab12"),
+        ("2,0", None, 2),
+        ("MIG-ef34", "ab12", "MIG-ef34"),
+    ],
+)
+def test_nvml_matches_runtime_device(monkeypatch, visible, identity, expected):
+    calls = []
+    nvml = SimpleNamespace(
+        nvmlInit=lambda: calls.append("opened"),
+        nvmlShutdown=lambda: calls.append("closed"),
+        nvmlDeviceGetHandleByIndex=int,
+        nvmlDeviceGetHandleByUUID=str,
+    )
+    monkeypatch.setitem(sys.modules, "pynvml", nvml)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
+    monkeypatch.setattr(
+        torch.cuda, "get_device_properties", lambda _i: SimpleNamespace(uuid=identity)
+    )
+    counters = GPUCounters(torch.device("cuda", 0))
+    assert counters.handle == expected
+    counters.close()
+    assert calls == ["opened", "closed"]
 
 
 def test_json_repair_and_nonfinite(tmp_path):

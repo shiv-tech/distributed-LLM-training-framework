@@ -89,6 +89,7 @@ def create_app(root: Path, ui: Path | None = None) -> FastAPI:
             "estimated_peak": info.get("memory", {}).get("estimated_peak"),
             "gpus": env.get("hardware", {}).get("gpus", []),
             "revision": env.get("revision"),
+            "source_sha256": env.get("source_sha256"),
             "managed": row is not None,
             "profile": row[0] if row else None,
             "job_state": row[1] if row else None,

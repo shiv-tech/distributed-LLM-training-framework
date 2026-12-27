@@ -10,6 +10,7 @@ import pytest
 from titantrain.config import Config
 from titantrain.monitor.events import atomic_json
 from titantrain.monitor.jobs import Registry, safe_path, tail
+from titantrain.provenance import provenance
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
@@ -50,6 +51,8 @@ def test_read_only(tmp_path, monkeypatch):
     run = tmp_path / "smoke"
     cfg = Config()
     atomic_json(run / "config.json", cfg.to_dict())
+    source = provenance()
+    atomic_json(run / "environment-0.json", source)
     atomic_json(run / "status.json", {"state": "completed"})
     atomic_json(run / "plan.json", {"stages": [{"estimated_peak": 512}]})
     atomic_json(
@@ -61,6 +64,7 @@ def test_read_only(tmp_path, monkeypatch):
     assert client.get("/healthz").json()["ok"]
     assert client.get("/api/runs").json()[0]["last"]["loss"] == 4.2
     info = client.get("/api/runs/smoke").json()
+    assert info["source_sha256"] == source["source_sha256"]
     assert info["batch"] == cfg.batch_size and info["stage_estimates"] == [512]
     assert info["checkpoints"] == []
     assert client.get("/api/runs/smoke/metrics").json() == [{"step": 1, "loss": 4.2}]

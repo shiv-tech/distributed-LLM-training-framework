@@ -27,6 +27,7 @@ export type Sample = {
   temperature_c?: number;
   data_seconds: number;
   pp_wait_fraction: number;
+  pp_stream_wait_fraction?: number;
   pp_peak_buffers?: number;
   pp_simulated_idle?: number;
   time: number;
@@ -56,6 +57,7 @@ export type Run = {
   parameters?: number;
   estimated_peak?: number;
   revision?: string;
+  source_sha256?: string;
   managed: boolean;
   job_state?: string;
   profile?: string;

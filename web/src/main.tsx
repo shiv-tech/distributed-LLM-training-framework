@@ -396,7 +396,7 @@ function Resources({
   const activity: [string, string][] = [
     ["Input loading", duration(last.data_seconds * 1000)],
     ["Communication payload", memory(last.payload_bytes)],
-    ["Pipeline receive wait", percent(last.pp_wait_fraction)],
+    ["Host receive wait", percent(last.pp_wait_fraction)],
     ["Peak live buffers", number(last.pp_peak_buffers ?? 0)],
     ["Simulated idle slots", percent(last.pp_simulated_idle)],
     [
@@ -404,6 +404,12 @@ function Resources({
       last.restart_count == null ? "—" : number(last.restart_count),
     ],
   ];
+  if (last.pp_stream_wait_fraction != null) {
+    activity.splice(3, 0, [
+      "GPU stream receive wait",
+      percent(last.pp_stream_wait_fraction),
+    ]);
+  }
   const capacity: [string, string][] = [
     ["Stage estimate", memory(estimate)],
     ["Measured GPU peak", memory(last.peak_allocated)],
@@ -552,10 +558,20 @@ function RunView({
               {world(run)} {world(run) === 1 ? "worker" : "workers"}
             </span>
             <span>{run.precision?.toUpperCase() ?? "—"}</span>
-            {run.revision && (
-              <span className="mono">
+            {(run.revision || run.source_sha256) && (
+              <span
+                className="mono"
+                title={[
+                  run.revision && `Revision ${run.revision}`,
+                  run.source_sha256 && `Source SHA-256 ${run.source_sha256}`,
+                ]
+                  .filter(Boolean)
+                  .join("\n")}
+              >
                 <GitCommitHorizontal size={15} />
-                {run.revision.slice(0, 7)}
+                {run.revision && run.revision !== "unknown"
+                  ? run.revision.slice(0, 7)
+                  : `src ${run.source_sha256?.slice(0, 7) ?? "unknown"}`}
               </span>
             )}
           </div>
