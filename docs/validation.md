@@ -233,7 +233,7 @@ For a release, use `python -m build` from a clean Git checkout. Run `python scri
 | Configuration, initialization, model layout, attention variants, generation and recomputation | [model](../tests/test_model.py), [stage construction](../tests/test_initialization.py), [runtime and planner](../tests/test_runtime.py) |
 | Topology, communication and autograd-aware tensor sharding | [collectives](../tests/test_collectives.py), [trainer parity](../tests/test_trainer.py) |
 | Microbatch schedules, live activations and pipeline gradients | [pipeline](../tests/test_pipeline.py) |
-| Gradient reduction, state sharding, clipping, loss scaling and storage | [optimizer](../tests/test_optimizer.py), [offload](../tests/test_offload.py) |
+| Gradient reduction, state sharding, clipping, loss scaling and storage | [optimizer](../tests/test_optimizer.py), [checkpoint comparison](../tests/test_parity.py), [offload](../tests/test_offload.py) |
 | Tokenization, packing, sampling, masking and restart cursor | [data](../tests/test_data.py) |
 | Training, fine-tuning, adapter merging and export | [independent decoder and update](../tests/test_oracle.py), [trainer](../tests/test_trainer.py), [quantization](../tests/test_quantization.py), [CLI](../tests/test_cli.py) |
 | Atomic publication, restore, elastic changes and worker failures | [checkpoint](../tests/test_checkpoint.py), [S3 protocol](../tests/test_storage.py), [recovery](../tests/test_recovery.py), [CUDA backoff](../tests/test_cuda_backoff.py), [elastic](../tests/test_elastic.py), [repartitioning](../tests/test_reshard.py), [agents](../tests/test_agents.py), [bootstrap deadline](../tests/test_watchdog.py) |

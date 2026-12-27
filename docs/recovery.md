@@ -21,6 +21,24 @@ titantrain export runs/recovery/checkpoints runs/recovery/weights.pt
 
 `verify` checks the latest published generation by default. `--all` checks every retained manifest and reports the newest valid tag among them. An empty set or any invalid selected generation yields exit code 1. The check reads JSON and hashes the encoded shards without loading a model. It detects corrupted bytes and missing files. It cannot authenticate who created an artifact or certify the model's semantics. Only load weights and checkpoints from trusted sources.
 
+### Compare distributed training with a reference
+
+The [checkpoint comparison](../src/titantrain/parity.py) takes a trusted dense, single-worker, stage-0 checkpoint directory and a candidate directory. It loads the latest published generation from each and verifies each shard's checksum. An invalid newest generation fails the comparison. It never falls back to an older one. Both runs must have the same model, training inputs, effective batch, training horizon, scheduler, scaler and progress counters. The candidate can use a different device, microbatch, parallel layout and kernel backend. Use zero dropout for deterministic layout comparisons.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+titantrain train -c configs/hybrid-cpu.toml --set parallel.dp=1 --set parallel.tp=1 \
+  --set parallel.pp=1 --set parallel.sequence=false --set parallel.zero=0 \
+  --set run.output=runs/reference-cpu
+torchrun --standalone --nproc-per-node=8 --module titantrain train -c configs/hybrid-cpu.toml
+titantrain compare runs/reference-cpu/checkpoints runs/hybrid-cpu/checkpoints \
+  --atol 0.00002 --rtol 0.0002 --out runs/parity.json
+```
+
+The checker builds the expected decoder layout on the meta device and slices the dense reference independently for each physical rank. It compares every saved FP32 weight and optimizer moment, including both pipeline endpoints of a tied table. Tensor and element counts include replicas and any saved padding. The report lists maximum absolute error, root mean square error, the worst tensor and the number of values outside `atol + rtol × abs(reference)`. Exit status 0 means a match, 1 means numerical differences outside tolerance and 2 means the snapshots cannot be compared. A numerical mismatch still produces a report.
+
+This diagnostic requires CPU memory for the dense snapshot, one candidate shard and temporary slices. It supports full-model training and local or shared checkpoint directories. LoRA and QLoRA have separate adapter and merge tests. Input identity checks inherit the [dataset fingerprint policy](experiments.md). They do not establish that an unpinned external stream returned identical samples. The check covers the selected update, without testing future convergence or validating the RNG stream after a layout change.
+
 ### Settings
 
 | Key | Default | Effect |

@@ -129,6 +129,10 @@ class ParallelConfig:
     def host_optimizer(self) -> bool:
         return self.optimizer_cpu or self.parameter_cpu or bool(self.nvme_dir)
 
+    def shared_settings(self) -> dict[str, Any]:
+        """All workers agree on the offload policy, even with different local mount paths."""
+        return asdict(self) | {"nvme_dir": bool(self.nvme_dir)}
+
     def __post_init__(self) -> None:
         positive(
             dp=self.dp,

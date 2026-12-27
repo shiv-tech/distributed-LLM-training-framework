@@ -73,6 +73,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("directory", type=Path)
     p.add_argument("--s3", default="")
     p.add_argument("--all", action="store_true", help="check older retained generations too")
+    p = commands.add_parser(
+        "compare", help="check distributed weights and moments against one dense checkpoint"
+    )
+    p.add_argument("reference", type=Path, help="single-worker stage-0 checkpoint directory")
+    p.add_argument("candidate", type=Path, help="candidate checkpoint directory")
+    p.add_argument("--atol", type=float, default=2e-5)
+    p.add_argument("--rtol", type=float, default=2e-4)
+    p.add_argument("--out", type=Path)
     p = commands.add_parser("export", help="consolidate the latest intact checkpoint on CPU")
     p.add_argument("directory", type=Path)
     p.add_argument("output", type=Path)
@@ -288,6 +296,21 @@ def execute(args: argparse.Namespace) -> None:
             result = store.verify(all_generations=args.all)
         _print(result)
         if not result["valid"]:
+            raise SystemExit(1)
+    elif cmd == "compare":
+        from .parity import compare_checkpoints
+
+        if args.out and (
+            args.out.suffix.lower() != ".json"
+            or any(
+                args.out.resolve().is_relative_to(root.resolve())
+                for root in (args.reference, args.candidate)
+            )
+        ):
+            raise ValueError("choose a .json report outside the checkpoint directories")
+        result = compare_checkpoints(args.reference, args.candidate, atol=args.atol, rtol=args.rtol)
+        _print(result, args.out)
+        if not result["matched"]:
             raise SystemExit(1)
     elif cmd == "export":
         from .export import export

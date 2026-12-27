@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 import torch
@@ -81,9 +81,7 @@ class Mesh:
             raise ValueError(f"expected {backend} process group")
         mesh.world = Group(tuple(range(world)), rank, dist.group.WORLD, config.validate_collectives)
         try:
-            topology = asdict(config)
-            topology["nvme_dir"] = bool(config.nvme_dir)
-            mesh.agree("parallel configuration", topology)
+            mesh.agree("parallel configuration", config.shared_settings())
             mesh._create_groups(backend)
         except Exception:
             mesh.close()
