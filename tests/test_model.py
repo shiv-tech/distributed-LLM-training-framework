@@ -44,6 +44,16 @@ def test_config_roundtrip_and_rejections():
         ParallelConfig(elastic=True, tp=2).for_world(5)
 
 
+def test_native_precision_and_device():
+    base = ("train.kernel=native",)
+    assert Config.load(None, (*base, "train.device=cuda")).train.kernel == "native"
+    for precision in ("fp16", "bf16", "fp8"):
+        with pytest.raises(ValueError, match="fp32"):
+            Config.load(None, (*base, f"train.precision={precision}"))
+    with pytest.raises(ValueError, match="CUDA"):
+        Config.load(None, (*base, "train.device=cpu"))
+
+
 def test_placement():
     for placement in ("dpt", "ptd", "dtp"):
         cfg = ParallelConfig(dp=2, tp=2, pp=3, placement=placement)

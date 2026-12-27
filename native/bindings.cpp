@@ -36,18 +36,36 @@ void require(bool ok) {
     if (!ok) throw py::value_error("kernel arguments have incompatible shapes or layouts");
 }
 
+bool separate(const Buffer& a, const Buffer& b) {
+    if (!a.ptr || !b.ptr) return true;
+    const auto left = reinterpret_cast<std::uintptr_t>(a.ptr);
+    const auto right = reinterpret_cast<std::uintptr_t>(b.ptr);
+    return left < right ? (right - left) / sizeof(float) >= static_cast<std::uintptr_t>(a.count)
+                        : (left - right) / sizeof(float) >= static_cast<std::uintptr_t>(b.count);
+}
+
+cudaStream_t current_stream() {
+    auto cuda = py::module_::import("torch").attr("cuda");
+    return reinterpret_cast<cudaStream_t>(
+        cuda.attr("current_stream")().attr("cuda_stream").cast<std::uintptr_t>());
+}
+
+void check_rms(const Buffer& a, const Buffer& b, double epsilon) {
+    require(b.shape.size() == 1 && b.count == a.shape.back() &&
+            a.count < std::numeric_limits<int>::max()-256 &&
+            std::isfinite(float(epsilon)) && float(epsilon) > 0.f);
+}
+
 void dispatch(const std::string& op, const py::object& x, const py::object& y,
               const py::object& gradient, const py::object& result, double epsilon) {
     int device;
     check(cudaGetDevice(&device));
-    auto cuda = py::module_::import("torch").attr("cuda");
-    auto stream = reinterpret_cast<cudaStream_t>(
-        cuda.attr("current_stream")().attr("cuda_stream").cast<std::uintptr_t>());
+    auto stream = current_stream();
     const Buffer a(x,device), b(y,device), g(gradient,device), out(result,device);
-    require(a.ptr && out.ptr && !a.shape.empty() && a.ptr != out.ptr &&
-            b.ptr != out.ptr && g.ptr != out.ptr);
+    require(a.ptr && out.ptr && !a.shape.empty() && separate(a,out) &&
+            separate(b,out) && separate(g,out));
     if (op == "sum") {
-        require(out.count == 1 && b.count >= reduction_blocks(a.count) && b.ptr != a.ptr);
+        require(out.count == 1 && b.count >= reduction_blocks(a.count) && separate(a,b));
         titan::sum(a.ptr,b.ptr,out.ptr,a.count,stream);
     } else if (op == "transpose") {
         require(a.shape.size() == 2 && out.shape.size() == 2 && a.shape[0] == out.shape[1] &&
@@ -73,16 +91,15 @@ void dispatch(const std::string& op, const py::object& x, const py::object& y,
             multiply(a.ptr,b.ptr,out.ptr,s,stream);
         }
     } else if (op == "rms_norm") {
-        require(a.shape == out.shape && b.shape.size() == 1 && b.count == a.shape.back() &&
-                a.count < std::numeric_limits<int>::max()-256 &&
-                std::isfinite(epsilon) && epsilon>0.);
+        require(a.shape == out.shape);
+        check_rms(a,b,epsilon);
         rms(a.ptr,b.ptr,out.ptr,int(a.count/b.count),int(b.count),float(epsilon),stream);
     } else {
         require(a.shape == out.shape && (!g.ptr || g.shape == a.shape));
         Point kind;
-        if (op == "add" || op == "mul") {
+        if (op == "add" || op == "mul" || op == "swiglu") {
             require(a.shape == b.shape && !g.ptr);
-            kind = op == "add" ? Point::add : Point::mul;
+            kind = op == "add" ? Point::add : (op == "mul" ? Point::mul : Point::swiglu);
         } else if (op == "relu" || op == "silu") {
             kind = op == "relu" ? Point::relu : Point::silu;
         } else {
@@ -92,10 +109,38 @@ void dispatch(const std::string& op, const py::object& x, const py::object& y,
     }
     check(cudaGetLastError());
 }
+
+void pair_backward(const std::string& op, const py::object& x, const py::object& y,
+                   const py::object& gradient, const py::object& dx, const py::object& dy,
+                   const py::object& scratch, double epsilon) {
+    int device;
+    check(cudaGetDevice(&device));
+    const auto stream = current_stream();
+    const Buffer a(x,device), b(y,device), g(gradient,device);
+    const Buffer da(dx,device), db(dy,device), tmp(scratch,device);
+    require(a.ptr && b.ptr && g.ptr && da.ptr && db.ptr && !a.shape.empty() &&
+            g.shape == a.shape && da.shape == a.shape && db.shape == b.shape);
+    for (auto dst : {&da, &db, &tmp})
+        require(separate(*dst,a) && separate(*dst,b) && separate(*dst,g));
+    require(separate(da,db) && separate(da,tmp) && separate(db,tmp));
+    if (op == "rms_norm") {
+        check_rms(a,b,epsilon);
+        require(tmp.count == a.count / b.count);
+        rms_backward(a.ptr,b.ptr,g.ptr,da.ptr,db.ptr,tmp.ptr,int(tmp.count),
+                     int(b.count),float(epsilon),stream);
+    } else if (op == "swiglu") {
+        require(a.shape == b.shape && !tmp.ptr);
+        swiglu_backward(a.ptr,b.ptr,g.ptr,da.ptr,db.ptr,a.count,stream);
+    } else {
+        throw py::value_error("unknown paired gradient operation");
+    }
+    check(cudaGetLastError());
+}
 }  // namespace
 
 PYBIND11_MODULE(_titantrain_cuda, m) {
     m.doc() = "TitanTrain CUDA kernels for contiguous PyTorch tensors";
     m.def("dispatch",&dispatch);
+    m.def("pair_backward",&pair_backward);
     m.def("reduction_occupancy",&occupancy);
 }

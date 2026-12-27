@@ -13,7 +13,7 @@ These checks used one physical development machine. Distributed CPU workers and 
 | Restart and resizing | Recovery after an abrupt worker exit and a separate [live membership test](results/elastic.json) with 1 → 2 → 1 workers. Final ZeRO-3 weights and AdamW moments matched an uninterrupted reference within tolerance | Independent agents on one host. The rendezvous host stayed online. No live change to TP or PP |
 | Checkpoints | Filesystem writes, corruption, interrupted publication, retention, snapshot isolation, optimizer repartitioning and S3 mirror recovery | Moto tests and HTTP requests to a loopback rclone 1.70.3 S3 server. Test the actual object store and shared filesystem before deployment |
 | Numerical kernels | PyTorch reference checks, Triton 3.5.1 and 3.7.1 interpreters and NVIDIA code generation for SM75, SM80 and SM90. SM90 PTX checked for both FP8 operand combinations. FP32 and FP16 Triton forward and backward tests on SM75, including strided and grouped attention | The device skipped all 25 BF16 operator cases. Offline compilation cannot verify runtime behavior on SM80 or SM90 |
-| Native library | C++20 with GCC 13, CMake and Ninja. Three GoogleTest layout checks. CUDA extension built for SM75 with CUDA 12.8, cuBLASLt and CUTLASS 3.8 headers. All five direct CUDA device cases passed on a GeForce GTX 1650 | Single 4 GiB device. The native correctness tests do not measure speed |
+| Native library | C++20 with GCC 13, CMake and Ninja. Three GoogleTest layout checks. CUDA extension built for SM75 with CUDA 12.8, cuBLASLt and CUTLASS 3.8 headers. All seven direct CUDA device cases passed on a GeForce GTX 1650 | Single 4 GiB device. The native correctness tests do not measure speed |
 | Operations | FastAPI, local process control, PostgreSQL 16.2, Prometheus scrape, TensorBoard events, local MLflow, OTLP over loopback, PyTorch CPU profiler and Chromium browser tests | Local services. No external tracking endpoint, production credentials or shared cluster |
 | Deployment | Compose configuration, Helm lint and render, strict Kubernetes 1.32 schema checks for the Service, Job and PVC, Terraform formatting and validation, Bash syntax and configuration tests | No infrastructure provisioned. Check permissions, storage classes, network policy, images and GPU runtime on the target system |
 
@@ -43,6 +43,12 @@ titantrain generate runs/gpu/weights.pt "A" --tokens 7
 titantrain bench training -c configs/gpu.toml --warmup 4 --repeats 10 --out runs/gpu-training.json
 titantrain bench precision -c configs/debug.toml --set train.device=cuda --repeats 6 --out runs/gpu-precision.json
 ```
+
+#### CUDA C++ decoder training
+
+The [native run](results/native-training.json) used [native.toml](../configs/native.toml), a 9,988,800-parameter decoder, FP32 and 512-token sequences. Each optimizer step accumulated two single-sequence microbatches. It completed four updates with 4,096 valid targets and no skipped updates. The learning rate decayed to zero at the last step. Both generations passed integrity verification. A consolidated model loaded on CPU and produced five new token IDs. This short synthetic test checks the training and export path. It provides no evidence of natural language quality.
+
+The plan estimated 315.229 MiB. The peak allocated memory at steps two through four was 332.644 MiB, for a signed error of −5.235% relative to the measured peak. This configuration uses a deterministic BLAS workspace allowance of 64 MiB. Operator workspaces and overlapping tensor lifetimes remain estimates. The [CUDA suite](../tests/test_gpu.py) separately checked losses, norms, weights and optimizer states against PyTorch with and without stage-3 host offload.
 
 #### GPU memory validation
 
@@ -77,7 +83,7 @@ The integrated GPU training tests also compared the 17-token sliding-window deco
 
 ### Operator measurements on the GTX 1650
 
-The [Triton forward](results/triton-forward.json) and [forward plus backward](results/triton-backward.json) files pair all 25 operators with their PyTorch mathematical references. The [native forward](results/native-forward.json) and [native backward](results/native-backward.json) files cover nine CUDA C++ operators. Each case uses FP32, five warmups and twenty synchronized wall-clock samples. Each row includes dimensions, maximum absolute difference, minimum, median and p95. A backward comparison calls forward and then computes all floating input gradients.
+The [Triton forward](results/triton-forward.json) and [forward plus backward](results/triton-backward.json) files pair all 25 operators with their PyTorch mathematical references. The [native forward](results/native-forward.json) and [native backward](results/native-backward.json) files cover ten CUDA C++ operators. Each case uses FP32, five warmups and twenty synchronized wall-clock samples. Each row includes dimensions, maximum absolute difference, minimum, median and p95. A backward comparison calls forward and then computes all floating input gradients.
 
 | Operator | Reference forward, ms | Triton forward, ms | Reference with backward, ms | Triton with backward, ms |
 | --- | ---: | ---: | ---: | ---: |
@@ -87,6 +93,13 @@ The [Triton forward](results/triton-forward.json) and [forward plus backward](re
 | Windowed tiled attention | 1.3981 | 0.3603 | 4.7292 | 1.6439 |
 
 These medians include Python dispatch and device synchronization. The tiled attention case has two sequences, four query heads, one KV head, length 37, head width 58 and a window of 13. Its reference explicitly forms the score matrix and mask. A comparison against fused PyTorch SDPA would require a separate benchmark.
+
+The following pairs come from a separate CUDA C++ run using matrices with 37 rows and 58 columns. The native RMSNorm path had a lower median in this test. PyTorch had a lower median for SwiGLU. These small shapes include substantial launch overhead.
+
+| Operator | Reference forward, ms | CUDA C++ forward, ms | Reference with backward, ms | CUDA C++ with backward, ms |
+| --- | ---: | ---: | ---: | ---: |
+| RMSNorm | 0.3452 | 0.2103 | 1.7776 | 0.6038 |
+| SwiGLU | 0.0677 | 0.1063 | 0.5749 | 0.6052 |
 
 Additional runs cover [cuBLASLt](results/cublaslt-forward.json), [CUTLASS](results/cutlass-forward.json) and [CUDA Graph replay](results/gpu-graphs.json). Host load varied substantially. For example, median PyTorch matrix multiplication measured 0.5708 ms in the cuBLASLt run and 0.0770 ms in the CUTLASS run. Compare operators within each file and repeat on the target hardware. The graph timing includes input copies and owned output copies.
 
@@ -109,7 +122,7 @@ titantrain bench kernels --backend triton --graph --ops add,rms_norm,gelu \
 
 #### Native device trace
 
-Nsight Systems 2026.3.2 captured all five C++ CUDA tests in one process. The [kernel summary](results/nsys-kern_sum.csv) contains 27 launches across ten symbols. Their durations sum to 90,400 ns. The [memory times](results/nsys-mem_time_sum.csv) and [sizes](results/nsys-mem_size_sum.csv) show 19 host-to-device transfers, 23 device-to-host transfers and 12 fills. These are tiny correctness tests with no warmup. Their event times are unsuitable for ranking operators or predicting training speed.
+Nsight Systems 2026.3.2 captured all seven C++ CUDA tests in one process. The [kernel summary](results/nsys-kern_sum.csv) contains 37 launches across 14 symbols. Their durations sum to 106,304 ns. The [memory times](results/nsys-mem_time_sum.csv) and [sizes](results/nsys-mem_size_sum.csv) show 34 host-to-device transfers, 34 device-to-host transfers and 12 fills. These are tiny correctness tests with no warmup. Their event times are unsuitable for ranking operators or predicting training speed.
 
 To reproduce, build `cuda_tests` with the [native build instructions](kernels.md#build-the-c20-and-cuda-extension) and run `bash scripts/profile.sh native`. The script writes the report and CSV summaries below a fresh `runs/profiles` directory. Set `CUDA_TESTS` to override the binary path. The original profiler databases stay local.
 

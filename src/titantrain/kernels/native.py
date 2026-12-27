@@ -4,7 +4,18 @@ from __future__ import annotations
 
 import torch
 
-SUPPORTED = {"add", "mul", "relu", "silu", "sum", "transpose", "matmul", "bmm", "rms_norm"}
+SUPPORTED = {
+    "add",
+    "mul",
+    "relu",
+    "silu",
+    "swiglu",
+    "sum",
+    "transpose",
+    "matmul",
+    "bmm",
+    "rms_norm",
+}
 
 
 def _call(name, x, y=None, grad=None, eps=1e-5):
@@ -51,11 +62,12 @@ class _Native(torch.autograd.Function):
             dx = _call(op, g, y.transpose(-1, -2).contiguous())
             dy = _call(op, x.transpose(-1, -2).contiguous(), g)
         else:
-            inv = torch.rsqrt(x.square().mean(-1, keepdim=True) + ctx.eps)
-            normalized = x * inv
-            z = g * y
-            dx = inv * (z - normalized * (z * normalized).mean(-1, keepdim=True))
-            dy = (g * normalized).view(-1, x.size(-1)).sum(0)
+            import _titantrain_cuda as cuda
+
+            with torch.cuda.device(x.device):
+                dx, dy = torch.empty_like(x), torch.empty_like(y)
+                scratch = x.new_empty(x.numel() // x.size(-1)) if op == "rms_norm" else None
+                cuda.pair_backward(op, x, y, g, dx, dy, scratch, ctx.eps)
         return dx, dy, None, None
 
 
@@ -66,7 +78,7 @@ def dispatch(name, inputs, options):
         raise ValueError("native kernels require nonempty FP32 inputs")
     if name == "transpose" and inputs[0].ndim != 2:
         raise ValueError("native transpose requires a matrix")
-    if len(inputs) != (2 if name in {"mul", "add", "matmul", "bmm", "rms_norm"} else 1):
+    if len(inputs) != (2 if name in {"mul", "add", "swiglu", "matmul", "bmm", "rms_norm"} else 1):
         raise ValueError(f"wrong input count for {name}")
     y = inputs[1].contiguous() if len(inputs) == 2 else None
     return _Native.apply(inputs[0].contiguous(), y, name, options.get("eps", 1e-5))

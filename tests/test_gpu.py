@@ -7,6 +7,7 @@ import torch
 
 from titantrain.benchmark import case, tolerances
 from titantrain.kernels.api import run
+from titantrain.kernels.native import SUPPORTED
 from titantrain.kernels.reference import OPS, attention
 from titantrain.runtime import CopyEngine, CudaReplay, TensorSpec, Workspace, memory_stats
 
@@ -65,13 +66,25 @@ def test_noncontiguous_attention(s, h, g, d, window):
 
 
 @pytest.mark.native
-@pytest.mark.parametrize(
-    "op", ["add", "mul", "relu", "silu", "sum", "transpose", "matmul", "bmm", "rms_norm"]
-)
+@pytest.mark.parametrize("op", sorted(SUPPORTED))
 def test_native(op):
     pytest.importorskip("_titantrain_cuda")
     compare(op, "native", torch.float32, 41, 55)
     compare(op, "native", torch.float32, 1, 1)
+
+
+@pytest.mark.native
+def test_native_layout_rejection():
+    cuda = pytest.importorskip("_titantrain_cuda")
+    x = torch.randn(129, device="cuda")
+    dy = torch.empty_like(x[:128])
+    dx = torch.empty_like(dy)
+    with pytest.raises(ValueError):
+        cuda.dispatch("silu", x[:-1], None, None, x[1:], 1e-5)
+    with pytest.raises(ValueError):
+        cuda.pair_backward("swiglu", x[:-1], x[:-1], dy, dx, dy, None, 1e-5)
+    with pytest.raises(ValueError):
+        cuda.pair_backward("rms_norm", x[:-1], x[:-1], x[:-1], dx, dy, None, 1e-5)
 
 
 @pytest.mark.native
@@ -167,6 +180,8 @@ def test_fused_adamw():
         pytest.param("triton", False, marks=TRITON),
         ("torch", True),
         pytest.param("triton", True, marks=TRITON),
+        pytest.param("native", False, marks=pytest.mark.native),
+        pytest.param("native", True, marks=pytest.mark.native),
     ],
 )
 def test_training_matches_dense_cuda(backend, offload):
@@ -175,6 +190,9 @@ def test_training_matches_dense_cuda(backend, offload):
     from titantrain.data.loader import BatchSource
     from titantrain.parallel.topology import Mesh
     from titantrain.trainer import Trainer
+
+    if backend == "native":
+        pytest.importorskip("_titantrain_cuda")
 
     def train(kernel, host):
         cfg = Config(

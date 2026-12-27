@@ -99,6 +99,15 @@ class Trainer:
         precision_dtype(t.precision, mesh.device)
         if t.kernel == "triton" and mesh.device.type != "cuda":
             raise ValueError("Triton training requires CUDA")
+        if t.kernel == "native":
+            if mesh.device.type != "cuda":
+                raise ValueError("native training requires CUDA")
+            from importlib.util import find_spec
+
+            if find_spec("_titantrain_cuda") is None:
+                raise RuntimeError(
+                    "build _titantrain_cuda and put the build directory on PYTHONPATH"
+                )
         self.inputs = input_identity(cfg.data)
         mesh.agree(
             "model, input or training settings",

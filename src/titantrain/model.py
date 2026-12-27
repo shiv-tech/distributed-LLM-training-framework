@@ -50,7 +50,8 @@ class Normalization(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         if self.bias is not None:
-            return run("layer_norm", x, self.weight, self.bias, eps=self.eps, backend=self.backend)
+            backend = "torch" if self.backend == "native" else self.backend
+            return run("layer_norm", x, self.weight, self.bias, eps=self.eps, backend=backend)
         return run("rms_norm", x, self.weight, eps=self.eps, backend=self.backend)
 
 
@@ -93,8 +94,9 @@ class ParallelSelfAttention(nn.Module):
         v = v.view(b, s, self.kv_heads, h).transpose(1, 2)
         if self.cfg.position == "rope":
             cos, sin = self.cos[:s], self.sin[:s]
-            q = run("rope", q, cos, sin, backend=self.backend)
-            k = run("rope", k, cos, sin, backend=self.backend)
+            backend = "torch" if self.backend == "native" else self.backend
+            q = run("rope", q, cos, sin, backend=backend)
+            k = run("rope", k, cos, sin, backend=backend)
         if self.backend == "triton":
             y = run("tiled_attention", q, k, v, window=self.cfg.window, backend="triton")
         else:
@@ -130,7 +132,7 @@ class ParallelMLP(nn.Module):
         hidden = (
             run("swiglu", self.gate(x, expanded=True), up, backend=self.backend)
             if self.gate is not None
-            else run("gelu", up, backend=self.backend)
+            else run("gelu", up, backend="torch" if self.backend == "native" else self.backend)
         )
         return self.down(hidden)
 
@@ -143,10 +145,15 @@ class DecoderBlock(nn.Module):
         self.pre_mlp = Normalization(cfg, sequence, backend)
         self.mlp = ParallelMLP(cfg, group, sequence, backend)
         self.dropout = nn.Dropout(cfg.dropout)
+        self.native_residual = backend == "native"
+
+    def residual(self, x: Tensor, branch: Tensor) -> Tensor:
+        y = self.dropout(branch)
+        return run("add", x, y, backend="native") if self.native_residual else x + y
 
     def forward(self, x: Tensor) -> Tensor:
-        x = x + self.dropout(self.attention(self.pre_attention(x)))
-        return x + self.dropout(self.mlp(self.pre_mlp(x)))
+        x = self.residual(x, self.attention(self.pre_attention(x)))
+        return self.residual(x, self.mlp(self.pre_mlp(x)))
 
 
 class InputEmbedding(nn.Module):

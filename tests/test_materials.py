@@ -126,7 +126,7 @@ def test_scaling_report_derives_from_local_windows():
 
 
 @pytest.mark.parametrize(
-    ("backend", "count"), [("triton", 25), ("native", 9), ("cublaslt", 1), ("cutlass", 1)]
+    ("backend", "count"), [("triton", 25), ("native", 10), ("cublaslt", 1), ("cutlass", 1)]
 )
 def test_recorded_device_pairs(backend, count):
     directions = ["forward", "backward"] if count > 1 else ["forward"]
@@ -146,6 +146,28 @@ def test_recorded_device_pairs(backend, count):
             for row in (a, b):
                 assert 0 < row["min_ms"] <= row["median_ms"] <= row["p95_ms"]
                 assert 0 <= row["max_abs_error"] < 2e-4
+
+
+def test_native_training_and_measurements():
+    from titantrain.config import Config
+    from titantrain.kernels.native import SUPPORTED
+
+    doc = (ROOT / "docs/validation.md").read_text(encoding="utf-8")
+    cfg = Config.load(ROOT / "configs/native.toml")
+    assert cfg.train.kernel == "native" and cfg.model.parameters() == 9_988_800
+    rows = json.loads((REPORTS / "native-training.json").read_bytes())["samples"]
+    assert [r["updates"] for r in rows] == [2, 4]
+    assert rows[-1]["tokens"] == cfg.batch_size * cfg.model.context * cfg.train.steps
+    assert all(not r["skipped"] for r in rows)
+    assert f"{rows[-1]['peak_allocated'] / 2**20:.3f} MiB" in doc
+    timing = {}
+    for direction in ("forward", "backward"):
+        samples = json.loads((REPORTS / f"native-{direction}.json").read_bytes())["samples"]
+        assert {r["operation"] for r in samples} == SUPPORTED
+        for r in samples:
+            timing.setdefault(r["operation"], []).append(f"{r['median_ms']:.4f}")
+    for op in ("rms_norm", "swiglu"):
+        assert "| " + " | ".join(timing[op]) + " |" in doc
 
 
 def test_allocation_recovery_record():
@@ -199,13 +221,15 @@ def test_native_trace_summaries():
             return list(csv.DictReader(source))
 
     kernels = rows("kern_sum")
-    assert len(kernels) == 10 and all("titan::" in r["Name"] for r in kernels)
-    assert sum(int(r["Instances"]) for r in kernels) == 27
-    assert sum(int(r["Total Time (ns)"]) for r in kernels) == 90400
+    assert len(kernels) == 14 and all("titan::" in r["Name"] for r in kernels)
+    assert sum(int(r["Instances"]) for r in kernels) == 37
+    assert sum(int(r["Total Time (ns)"]) for r in kernels) == 106304
+    for function in ("rms_grad_rows", "rms_grad_columns", "swiglu_grad_kernel"):
+        assert any(function in r["Name"] for r in kernels)
     for kind in ("mem_time_sum", "mem_size_sum"):
         assert {row["Operation"]: int(row["Count"]) for row in rows(kind)} == {
-            "[CUDA memcpy Host-to-Device]": 19,
-            "[CUDA memcpy Device-to-Host]": 23,
+            "[CUDA memcpy Host-to-Device]": 34,
+            "[CUDA memcpy Device-to-Host]": 34,
             "[CUDA memset]": 12,
         }
 

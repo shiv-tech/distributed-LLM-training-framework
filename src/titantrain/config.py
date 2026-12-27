@@ -248,7 +248,9 @@ class TrainConfig:
         one_of("optimizer", self.optimizer, "sgd adam adamw")
         one_of("decay", self.decay, "constant linear cosine")
         one_of("device", self.device, "auto cuda cpu")
-        one_of("kernel", self.kernel, "torch triton")
+        one_of("kernel", self.kernel, "torch triton native")
+        if self.kernel == "native" and self.precision != "fp32":
+            raise ValueError("native CUDA training requires fp32")
         one_of("mode", self.mode, "pretrain continue full sft lora qlora")
         if self.precision == "fp8" and self.mode == "qlora":
             raise ValueError("QLoRA replaces the projections used by FP8. Use bf16, fp16 or fp32")
@@ -330,6 +332,8 @@ class Config:
             raise ValueError("set global_batch to preserve effective batch under elastic DP")
         if t.kernel == "triton" and t.device == "cpu":
             raise ValueError("Triton training requires a supported CUDA GPU")
+        if t.kernel == "native" and t.device == "cpu":
+            raise ValueError("native training requires a CUDA GPU")
         if t.kernel == "triton" and (m.head_dim > 128 or m.dim > 65536):
             raise ValueError("Triton training requires head width <= 128 and model width <= 65536")
         if p.zero and t.optimizer != "adamw":

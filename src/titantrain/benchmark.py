@@ -250,6 +250,9 @@ def precision(cfg: Config, mesh: Mesh, steps: int = 5) -> dict[str, Any]:
             raise ValueError("FP8 comparison requires NVIDIA SM90 or newer and Triton")
         names.append("fp8")
     for name in names:
+        if cfg.train.kernel == "native" and name != "fp32":
+            outputs.append({"precision": name, "skipped": "native CUDA kernels require FP32"})
+            continue
         if name == "fp16" and mesh.device.type != "cuda":
             outputs.append({"precision": name, "skipped": "requires CUDA"})
             continue

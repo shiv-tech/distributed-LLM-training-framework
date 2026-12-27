@@ -11,6 +11,7 @@ Start in the repository root after [installation](../README.md#quick-start). Pat
 | [debug.toml](../configs/debug.toml) | 1 | Short synthetic run with no download |
 | [text.toml](../configs/text.toml) | 1 | Byte language model with a separate validation file |
 | [gpu.toml](../configs/gpu.toml) | 1 | CUDA FP16 autocast with Triton operators |
+| [native.toml](../configs/native.toml) | 1 | FP32 10M decoder using the compiled CUDA extension for residuals, RMSNorm and SwiGLU |
 | [gloo.toml](../configs/gloo.toml) | 2 | CPU data parallelism, seven samples and bucket overlap |
 | [interleaved.toml](../configs/interleaved.toml) | 2 | Virtual pipeline chunks |
 | [hybrid.toml](../configs/hybrid.toml) | 8 | DP 2 × TP 2 × PP 2 with sequence sharding |
@@ -105,7 +106,7 @@ The `data.path` format `hf:alias@revision:split` streams through the datasets cl
 | `optimizer`, `lr`, `weight_decay` | `adamw`, 0.0003, 0.1 | Also supports `adam` and plain `sgd` at stage 0. Adam uses β=(0.9,0.999) and ε=1e-8 |
 | `warmup`, `decay`, `min_lr` | 0, `cosine`, 0 | Linear warmup, then `constant`, `linear` or `cosine` by successful optimizer updates |
 | `clip` | 1 | Global norm bound, zero disables clipping |
-| `device`, `kernel` | `auto`, `torch` | Select `cpu` or `cuda` explicitly, or let availability decide. `triton` requires CUDA |
+| `device`, `kernel` | `auto`, `torch` | Select `cpu` or `cuda` explicitly, or let availability decide. `triton` requires CUDA. `native` requires FP32 and the [CUDA extension](kernels.md#build-the-c20-and-cuda-extension) |
 | `precision` | `fp32` | `fp16` on CUDA, `bf16` on CPU or native BF16 CUDA, or [experimental `fp8` projections](kernels.md#experimental-fp8-projections) on SM90+ with Triton. FP32 master parameters |
 | `loss_scale`, `dynamic_scale` | 0, true | Zero chooses 65,536 for FP16 or 1 otherwise. Dynamic adjustment is FP16-only. Set false for static scaling |
 | `recompute` | 0 | Positive N checkpoints every Nth block within a stage. Stage 3 rematerializes its units separately |

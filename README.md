@@ -16,8 +16,8 @@ TitanTrain is an MIT-licensed training framework for studying, testing and opera
 | --- | --- |
 | [Distributed updates](tests/test_trainer.py) | Eight CPU workers ran DP 2 × TP 2 × PP 2 under Gloo, with comparisons against a single-worker reference |
 | [Recovery](docs/recovery.md) | A replacement worker restored training after an abrupt exit. A separate torchrun job grew from one worker to two and returned to one with the same global batch. CUDA allocation recovery also passed |
-| [CUDA training](docs/validation.md#gpu-training-and-numerical-precision) | A GeForce GTX 1650 completed 20 FP16 updates with Triton and no skipped updates. Both checkpoint generations verified |
-| [GPU kernels](docs/validation.md#operator-measurements-on-the-gtx-1650) | All 25 Triton operators and nine native CUDA operators have measured forward and backward comparisons. The reports include cases where PyTorch was faster |
+| [CUDA training](docs/validation.md#gpu-training-and-numerical-precision) | A GTX 1650 completed 20 FP16 updates of the 1M decoder with Triton and four FP32 updates of the 10M decoder with CUDA C++ kernels. Both runs passed checkpoint verification |
+| [GPU kernels](docs/validation.md#operator-measurements-on-the-gtx-1650) | All 25 Triton operators and ten native CUDA operators have measured forward and backward comparisons. The reports include cases where PyTorch was faster |
 
 All hardware measurements here came from one machine. Multi-GPU NCCL, physical multi-node scaling, native BF16 on GPU and FP8 execution still need validation on the intended hardware.
 
@@ -70,6 +70,9 @@ titantrain train -c configs/debug.toml --set train.device=cuda --set run.output=
 
 # One GPU, FP16 and selected Triton kernels
 titantrain train -c configs/gpu.toml
+
+# One GPU, FP32 after building the CUDA C++ extension
+titantrain train -c configs/native.toml
 
 # Eight GPUs, DP 2 × TP 2 × PP 2, sequence sharding and ZeRO stage 2
 NPROC_PER_NODE=8 bash scripts/launch.sh configs/hybrid.toml --set train.device=cuda

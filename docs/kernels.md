@@ -18,7 +18,7 @@ torch.testing.assert_close(y, reference, atol=3e-5, rtol=3e-5)
 dx, dw = torch.autograd.grad(y.sum(), (x, w))
 ```
 
-For training, `train.kernel=torch` uses standard operators and PyTorch SDPA. `train.kernel=triton` selects Triton normalization, rotary embeddings, tiled attention, GELU or SwiGLU and device-resident AdamW updates. Projection GEMMs use PyTorch linear algebra, including its vendor library dispatch. Embedding, dropout, TP loss and sharding keep their distributed model paths. The native library and remaining standalone operators are explicit opt-in APIs. They do not intercept PyTorch globally.
+For training, `train.kernel=torch` uses standard operators and PyTorch SDPA. `train.kernel=triton` selects Triton normalization, rotary embeddings, tiled attention, GELU or SwiGLU and device-resident AdamW updates. `train.kernel=native` selects FP32 CUDA C++ residual addition, RMSNorm and SwiGLU. Its attention uses PyTorch SDPA, and rotary embeddings, optional LayerNorm or GELU, and optimizer updates use standard tensor arithmetic. All three modes use PyTorch linear algebra for ordinary projection GEMMs, including its vendor library dispatch. Embedding, dropout, TP loss and sharding keep their distributed model paths. None of the backends intercept PyTorch globally.
 
 ### Operator contracts
 
@@ -31,10 +31,11 @@ All 25 names below have reference and Triton paths. A check in the native column
 | `transpose` | ✓ | Swap the last two dimensions and transpose the gradient. Native input is 2-D | Materializes contiguous output. Native shared tile is 32 × 33 to pad the bank stride |
 | `matmul`, `bmm` | ✓ | `[M,K] @ [K,N]` with optional equal batch dimension for BMM. Backward multiplies by transposes | Masked tail tiles. CUDA shares 16 × 16 tiles. Triton uses 32-wide dot tiles with FP32 accumulation |
 | `relu`, `silu` | ✓ | Elementwise. Use the ReLU gate or derivative of x times sigmoid | Contiguous grid-stride or masked vector work. SiLU needs an exponential |
-| `gelu`, `swiglu` | | Exact erf GELU or `silu(gate) × up`. Differentiate both inputs of the gated product | A fused gate avoids materializing the SiLU result |
+| `gelu` | | Exact erf GELU and its derivative | Transcendental operations can dominate small launches |
+| `swiglu` | ✓ | `silu(gate) × up`. Differentiate both inputs of the gated product | The native forward kernel uses aligned vector loads when possible. Its backward writes both derivatives in one pass |
 | `bias_gelu` | | Broadcast a final-axis bias, then GELU. Bias gradient sums preceding axes | Fuses the forward pass. Backward uses a tensor reduction for bias |
 | `softmax`, `log_softmax` | | Last axis, subtract row maximum. Backward recomputes probabilities and reduces upstream contributions | One program per row. Very wide rows can create register pressure |
-| `rms_norm` | ✓ | Last axis and scale `[D]`. Backward projects out the normalized component | Native backward uses PyTorch tensor arithmetic. Triton splits input and weight gradients |
+| `rms_norm` | ✓ | Last axis and scale `[D]`. Backward projects out the normalized component | Native row reductions produce the input gradient and one reciprocal per row. A second kernel reduces 32-column tiles in a fixed order for the weight gradient. Triton also splits input and weight gradients |
 | `layer_norm` | | Last axis plus scale and bias `[D]`. Backward includes centering | Save FP32 means and reciprocal standard deviations for backward |
 | `residual_rms` | | Equal residual/input shapes plus scale `[D]`. Both branches receive the input gradient | Read the residual in the normalization program and reuse row statistics |
 | `dropout` | | Supply a matching boolean **keep** mask and probability `p` in [0,1). Replay mask and scale in backward | Separates random number generation from the timed mask operation |
@@ -78,13 +79,16 @@ cmake --build build
 export PYTHONPATH="$PWD/build:${PYTHONPATH:-}"
 python -c 'import _titantrain_cuda as ext; print(ext.reduction_occupancy())'
 pytest -q -m cuda
+titantrain train -c configs/native.toml
+titantrain verify runs/native/checkpoints --all
+titantrain export runs/native/checkpoints runs/native/weights.pt
 ```
 
 For a build host without a visible GPU, pass an explicit architecture supported by your toolkit, such as `-DCMAKE_CUDA_ARCHITECTURES=80`. Match it to your runtime device. The occupancy query returns the theoretical active block limit per SM for the 256-thread CUDA reduction. Use traces or hardware counters to measure achieved occupancy.
 
 The optional `-DCUTLASS_ROOT=/path/to/cutlass` needs a source tree containing `include/cutlass/cutlass.h`. The example instantiates an SM75 FP32 SIMT GEMM. Its library path and the cuBLASLt row-major path are independent forward baselines. The cuBLASLt call creates its descriptors, requests a zero-workspace heuristic and runs the selected algorithm on the current stream. A missing compatible algorithm is an explicit error. The timing includes setup. PyTorch can independently dispatch its GEMMs to cuBLAS or cuBLASLt.
 
-With GoogleTest installed, set `-DBUILD_TESTING=ON` in the CUDA configuration and run `ctest --test-dir build --output-on-failure`. The [direct runtime tests](../native/tests/cuda.cpp) link the same device code as the extension and compare against host calculations on a low-priority, nondefault stream. They exercise aligned, misaligned and tail loads, activation gradients, both reduction passes, transpose, irregular batched products and each normalization block size. Use `ctest --test-dir build -LE cuda` on a compile-only host.
+With GoogleTest installed, set `-DBUILD_TESTING=ON` in the CUDA configuration and run `ctest --test-dir build --output-on-failure`. The [direct runtime tests](../native/tests/cuda.cpp) link the same device code as the extension and compare against host calculations on a low-priority, nondefault stream. They exercise aligned, misaligned and tail loads, activation gradients, both reduction passes, transpose, irregular batched products, the paired SwiGLU gradients, and RMSNorm values and gradients at all three block sizes. Use `ctest --test-dir build -LE cuda` on a compile-only host.
 
 CPU-only C++ layout tests require CMake 3.26+, Ninja, a C++20 compiler and a discoverable GoogleTest package.
 

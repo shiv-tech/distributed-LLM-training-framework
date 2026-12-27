@@ -152,6 +152,59 @@ TEST_F(Device, IrregularBatchedProducts) {
     }
 }
 
+TEST_F(Device, SwiGLUValuesAndBothGradients) {
+    constexpr int n = 1031;
+    auto a = values(n), b = values(n, 17), g = values(n, 31);
+    DeviceArray gate(n), up(n), grad(n), out(n), dgate(n), dup(n);
+    upload(gate, a);
+    upload(up, b);
+    upload(grad, g);
+    titan::point(titan::Point::swiglu, gate.data, up.data, nullptr, out.data, n, stream);
+    titan::swiglu_backward(gate.data, up.data, grad.data, dgate.data, dup.data, n, stream);
+    auto y = read(out, n), da = read(dgate, n), db = read(dup, n);
+    for (int i = 0; i < n; ++i) {
+        double s = 1.0 / (1.0 + std::exp(-double(a[i])));
+        ASSERT_NEAR(y[i], a[i] * s * b[i], 2e-6);
+        ASSERT_NEAR(da[i], g[i] * b[i] * s * (1.0 + a[i] * (1.0 - s)), 2e-6);
+        ASSERT_NEAR(db[i], g[i] * a[i] * s, 2e-6);
+    }
+}
+
+TEST_F(Device, NormalizationGradients) {
+    constexpr int rows = 37;
+    constexpr float eps = 1e-5f;
+    for (int width : {1, 55, 97, 263}) {
+        auto a = values(rows * width), w = values(width, 5), g = values(rows * width, 13);
+        std::fill_n(a.begin(), width, 0.f);
+        DeviceArray x(a.size()), scale(width), grad(a.size()), inverse(rows);
+        DeviceArray dx(a.size()), dw(width);
+        upload(x, a);
+        upload(scale, w);
+        upload(grad, g);
+        titan::rms_backward(x.data, scale.data, grad.data, dx.data, dw.data, inverse.data,
+                            rows, width, eps, stream);
+        auto input_grad = read(dx, a.size()), weight_grad = read(dw, width);
+        std::vector<double> expected_dw(width, 0.);
+        for (int r = 0; r < rows; ++r) {
+            double ss = 0., dot = 0.;
+            for (int j = 0; j < width; ++j) {
+                int i = r * width + j;
+                ss += double(a[i]) * a[i];
+                dot += double(a[i]) * w[j] * g[i];
+            }
+            double inv = 1.0 / std::sqrt(ss / width + eps);
+            for (int j = 0; j < width; ++j) {
+                int i = r * width + j;
+                double expected = inv * (g[i] * w[j] - a[i] * inv * inv * dot / width);
+                ASSERT_NEAR(input_grad[i], expected, 1e-5 * (1. + std::abs(expected)));
+                expected_dw[j] += double(g[i]) * a[i] * inv;
+            }
+        }
+        for (int j = 0; j < width; ++j)
+            ASSERT_NEAR(weight_grad[j], expected_dw[j], 2e-5);
+    }
+}
+
 TEST_F(Device, NormalizationBlockSizes) {
     constexpr int rows = 5;
     constexpr float eps = 1e-5f;

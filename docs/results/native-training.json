@@ -1,0 +1,64 @@
+{
+  "type": "validation",
+  "version": "0.1.0",
+  "source_sha256": "89e55c48da7e3037649407b71d2908fe865931ef22253845d8aa8ba1fadbd650",
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "step": 2,
+      "updates": 2,
+      "loss": 8.175426483154297,
+      "tokens": 2048,
+      "valid_tokens": 1024,
+      "cursor": 4,
+      "lr": 0.0003,
+      "grad_norm": 6.346473917377988,
+      "loss_scale": 1.0,
+      "skipped": false,
+      "payload_bytes": 0,
+      "peak_allocated": 348802048,
+      "estimated_peak": 330542080,
+      "memory_error_bytes": -18259968,
+      "memory_error_fraction": -0.05235051830888333,
+      "validation_loss": 8.390022277832031,
+      "perplexity": 4402.915780557323,
+      "rank": 0
+    },
+    {
+      "step": 4,
+      "updates": 4,
+      "loss": 8.159051895141602,
+      "tokens": 4096,
+      "valid_tokens": 1024,
+      "cursor": 8,
+      "lr": 0.0,
+      "grad_norm": 14.924907419333337,
+      "loss_scale": 1.0,
+      "skipped": false,
+      "payload_bytes": 0,
+      "peak_allocated": 348802048,
+      "estimated_peak": 330542080,
+      "memory_error_bytes": -18259968,
+      "memory_error_fraction": -0.05235051830888333,
+      "validation_loss": 8.377786636352539,
+      "perplexity": 4349.371523778315,
+      "rank": 0
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+# Requires the CMake-built _titantrain_cuda extension on PYTHONPATH.
+[model]
+preset = "10m"
+
+[train]
+device = "cuda"
+precision = "fp32"
+kernel = "native"
+steps = 4
+micro_batch = 1
+accumulation = 2
+warmup = 1
+deterministic = true
+evaluate_every = 2
+eval_batches = 1
+
+[run]
+output = "runs/native"
+checkpoint_every = 2
+keep = 2

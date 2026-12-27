@@ -30,12 +30,16 @@ jobs:
           titantrain verify runs/gpu/checkpoints --all
           titantrain export runs/gpu/checkpoints runs/gpu/weights.pt
           titantrain generate runs/gpu/weights.pt "A" --tokens 7
+          titantrain train -c configs/native.toml
+          titantrain verify runs/native/checkpoints --all
+          titantrain export runs/native/checkpoints runs/native/weights.pt
           bash scripts/benchmark.sh
           titantrain bench training -c configs/gpu.toml --out runs/benchmarks/triton-training.json
           titantrain bench kernels --backend cublaslt --out runs/benchmarks/cublaslt.json
       - name: Prepare portable measurements
         run: |
           python scripts/share_measurements.py runs/gpu/metrics.jsonl runs/reports/validation.json
+          python scripts/share_measurements.py runs/native/metrics.jsonl runs/reports/native-validation.json
           for report in runs/benchmarks/*.json; do
             if [[ "$report" != "runs/benchmarks/hardware.json" ]]; then
               python scripts/share_measurements.py "$report" "runs/reports/$(basename "$report")"
