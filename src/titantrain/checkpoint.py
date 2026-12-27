@@ -26,7 +26,7 @@ from torch import Tensor, nn
 from .config import Config, ParallelConfig
 from .optim.engine import Optimizer
 from .optim.precision import LossScaler
-from .optim.shard import local_part
+from .optim.reshard import reshard
 from .parallel.tensor import shard_axis
 from .parallel.topology import Coordinate, Mesh, coordinates
 
@@ -245,23 +245,6 @@ class S3Mirror:
 
     def remove(self, tag: str, name: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=self.key(tag, name))
-
-
-def reshard(parts: list[dict], mesh: Mesh, old: ParallelConfig) -> dict[str, Any]:
-    """Repartition a single (TP, PP) line of DP shards on CPU, preserving logical order."""
-    state = parts[0]
-    if old.zero == 3:
-        for name, shape in state["shapes"].items():
-            flat = torch.cat([item["model"][name].reshape(-1) for item in parts])
-            full = flat[: torch.Size(shape).numel()]
-            state["model"][name] = local_part(full, mesh.dp, pad=True).clone()
-    if old.zero:
-        for name, values in state["optimizer"]["states"].items():
-            n = torch.Size(state["shapes"][name]).numel()
-            for key in values:
-                flat = torch.cat([item["optimizer"]["states"][name][key] for item in parts])[:n]
-                values[key] = local_part(flat, mesh.dp, pad=old.zero == 3).clone()
-    return state
 
 
 class Checkpoints:
@@ -566,7 +549,7 @@ class Checkpoints:
                         table.index(Coordinate(i, mesh.tp.index, mesh.pp.index))
                         for i in range(old.dp)
                     ]
-                    state = reshard([self._part(m, r) for r in ranks], mesh, old)
+                    state = reshard((self._part(m, r) for r in ranks), mesh, old)
                 else:
                     state = self._part(m, table.index(mesh.coord))
             except Exception as exc:
