@@ -113,3 +113,7 @@ TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py -k join_live
 ```
 
 The live scale-up starts one torchrun agent, pauses at the second update, then starts another agent with the same rendezvous ID. Both workers must resume with step three of a stage-3 run. The test checks retained manifests, cursor continuity and agreement of the final consolidated weights with an uninterrupted single-worker reference.
+
+In the [grow-and-shrink case](results/elastic.json), the second agent departs during step four. Its peer loses the communicator, exits, rejoins as a single worker and reads the two shards committed at step three. The recovered run ends at cursor 26 after four updates. Both the final weights and the AdamW moment tensors are checked against uninterrupted training. The first agent must remain available because it hosts the rendezvous service. These are independent local processes on loopback.
+
+The rank logs are append-only. Both attempts at step four appear in the raw JSONL. The console and the [measurement export](../scripts/share_measurements.py) retain the latest trajectory and ignore incomplete lines. When analyzing raw events, account for replay before summing tokens or aggregating loss.

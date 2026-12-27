@@ -1,0 +1,99 @@
+{
+  "test": "test_join_live_training[grow-and-shrink]",
+  "scope": "Two independent torchrun agents on loopback, one worker per agent.",
+  "torch": "2.9.1+cpu",
+  "seed": 42,
+  "zero": 3,
+  "global_batch": 7,
+  "synthetic_samples": 19,
+  "parameters": 3024,
+  "attempts": [
+    {
+      "step": 1,
+      "updates": 1,
+      "restart_count": 0,
+      "cursor": 7,
+      "first_sample": 3,
+      "valid_tokens": 42,
+      "tokens": 42,
+      "loss": 3.508929967880249,
+      "grad_norm": 0.9981485070738807
+    },
+    {
+      "step": 2,
+      "updates": 2,
+      "restart_count": 0,
+      "cursor": 14,
+      "first_sample": 10,
+      "valid_tokens": 42,
+      "tokens": 84,
+      "loss": 3.4948723316192627,
+      "grad_norm": 1.0350718899447433
+    },
+    {
+      "step": 3,
+      "updates": 3,
+      "restart_count": 0,
+      "cursor": 19,
+      "first_sample": 17,
+      "valid_tokens": 30,
+      "tokens": 114,
+      "loss": 3.4978761672973633,
+      "grad_norm": 0.9438198206484362
+    },
+    {
+      "step": 4,
+      "updates": 4,
+      "restart_count": 0,
+      "cursor": 26,
+      "first_sample": 1,
+      "valid_tokens": 42,
+      "tokens": 156,
+      "loss": 3.4918758869171143,
+      "grad_norm": 1.031658376855632
+    },
+    {
+      "step": 4,
+      "updates": 4,
+      "restart_count": 1,
+      "cursor": 26,
+      "first_sample": 1,
+      "valid_tokens": 42,
+      "tokens": 156,
+      "loss": 3.491875410079956,
+      "grad_norm": 1.031658542119957
+    }
+  ],
+  "generations": [
+    {
+      "step": 1,
+      "dp": 1,
+      "verified_shards": 1,
+      "bytes": 69932
+    },
+    {
+      "step": 2,
+      "dp": 1,
+      "verified_shards": 1,
+      "bytes": 69932
+    },
+    {
+      "step": 3,
+      "dp": 2,
+      "verified_shards": 2,
+      "bytes": 104152
+    },
+    {
+      "step": 4,
+      "dp": 1,
+      "verified_shards": 1,
+      "bytes": 69932
+    }
+  ],
+  "outcome": {
+    "state": "completed",
+    "step": 4,
+    "updates": 4,
+    "tokens": 156
+  }
+}

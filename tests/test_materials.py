@@ -79,6 +79,26 @@ def test_measurement_export(tmp_path):
     (tmp_path / "environment-0.json").write_text(json.dumps(env))
     parsed = summarize(metrics)
     assert parsed["samples"] == [row] and "private" not in json.dumps(parsed)
+    with metrics.open("ab") as stream:
+        stream.write(json.dumps(dict(row, step=30)).encode() + b"\n")
+        stream.write(b'{"rank":0,"step":31,\n')
+        stream.write(b'{"rank":0,"step":15}\n')
+        stream.write(json.dumps(dict(row, step=20, validation_loss=1.25)).encode() + b"\n")
+        stream.write(json.dumps(dict(row, step=20, validation_loss=0.75)).encode() + b"\n")
+    assert summarize(metrics)["samples"] == [row, dict(row, step=20, validation_loss=0.75)]
+
+
+def test_elastic_agent_record():
+    run = json.loads((REPORTS / "elastic.json").read_bytes())
+    assert run["zero"] == 3 and run["global_batch"] == 7
+    assert [g["dp"] for g in run["generations"]] == [1, 1, 2, 1]
+    assert all(g["dp"] == g["verified_shards"] for g in run["generations"])
+    rows = run["attempts"]
+    assert [r["step"] for r in rows] == [1, 2, 3, 4, 4]
+    assert [r["cursor"] for r in rows] == [7, 14, 19, 26, 26]
+    assert rows[-1]["first_sample"] == rows[-2]["first_sample"]
+    assert rows[-1]["restart_count"] == 1
+    assert run["outcome"] == {"state": "completed", "step": 4, "updates": 4, "tokens": 156}
 
 
 @pytest.mark.parametrize("direction", ["forward", "backward"])

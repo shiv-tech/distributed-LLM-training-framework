@@ -104,10 +104,20 @@ def hardware(raw: dict[str, Any]) -> dict[str, Any]:
 
 def summarize(path: Path) -> dict[str, Any]:
     if path.suffix == ".jsonl":
-        events = []
-        with path.open(encoding="utf-8") as source:
+        events: list[dict[str, Any]] = []
+        with path.open("rb") as source:
             for line in source:
-                row = json.loads(line)
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    # A worker can exit partway through its last line.
+                    continue
+                if not isinstance(row, dict) or type(row.get("step")) is not int:
+                    continue
+                # Replay can invalidate earlier measurements even when the new
+                # attempt has a different evaluation interval.
+                while events and events[-1]["step"] >= row["step"]:
+                    events.pop()
                 if row.get("validation_loss") is not None:
                     events.append(select(row, STEP))
         if not events:

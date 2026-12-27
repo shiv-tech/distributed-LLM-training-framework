@@ -27,7 +27,7 @@ def _agent_env():
     }
 
 
-def _run_agents(env, command, wait_for=None):
+def _run_agents(env, command, wait_for=None, depart=None):
     agents = []
     try:
         deadline = time.monotonic() + 750
@@ -37,12 +37,23 @@ def _run_agents(env, command, wait_for=None):
                     assert time.monotonic() < deadline, "first group did not commit"
                     assert agents[0].poll() is None, "first agent exited before the second joined"
                     time.sleep(0.25)
-            agents.append(subprocess.Popen(command, env=env, start_new_session=True))
-        while any(p.poll() is None for p in agents):
+            child = dict(env, TT_TEST_DEPART=str(int(index == 1 and depart is not None)))
+            agents.append(subprocess.Popen(command, env=child, start_new_session=True))
+        expected = agents
+        if depart is not None:
+            while not depart.is_file():
+                assert time.monotonic() < deadline, "two-worker group did not reach departure"
+                assert all(p.poll() is None for p in agents)
+                time.sleep(0.25)
+            # Only terminate our second child. The first agent owns the rendezvous store.
+            agents[1].terminate()
+            assert agents[1].wait(timeout=90) != 0
+            expected = agents[:1]
+        while any(p.poll() is None for p in expected):
             assert time.monotonic() < deadline, "two-agent launch timed out"
-            assert all(p.returncode in (0, None) for p in agents)
+            assert all(p.returncode in (0, None) for p in expected)
             time.sleep(0.25)
-        assert all(p.returncode == 0 for p in agents)
+        assert all(p.returncode == 0 for p in expected)
     finally:
         for proc in agents:
             if proc.poll() is None:
@@ -90,8 +101,9 @@ def test_two_agents_one_shared_generation(tmp_path):
     os.name != "posix" or os.getenv("TITANTRAIN_TEST_RESIZE") != "1",
     reason="opt-in live torchrun elastic membership change",
 )
-def test_join_live_training(tmp_path):
-    """Start with a single agent, then add a second one while step two is in progress."""
+@pytest.mark.parametrize("shrink", [False, True], ids=["grow", "grow-and-shrink"])
+def test_join_live_training(tmp_path, shrink):
+    """Join during step two. Optionally lose the new agent after step three commits."""
     import torch
 
     from titantrain.checkpoint import Checkpoints
@@ -101,7 +113,7 @@ def test_join_live_training(tmp_path):
     from titantrain.trainer import Trainer
 
     env = _agent_env()
-    env.update(NNODES="1:2", MAX_RESTARTS="1", RDZV_CONF="last_call_timeout=3,join_timeout=350")
+    env.update(NNODES="1:2", MAX_RESTARTS="2", RDZV_CONF="last_call_timeout=3,join_timeout=350")
     env.pop("TORCH_DISABLE_SHARE_RDZV_TCP_STORE", None)
     env["PYTHONPATH"] = os.pathsep.join([os.path.abspath("src"), env.get("PYTHONPATH", "")])
     out = tmp_path / "elastic"
@@ -112,12 +124,20 @@ def test_join_live_training(tmp_path):
         "tests/fixtures/resize_worker.py",
         str(out),
     ]
-    _run_agents(env, command, wait_for=out / "ready-for-peer")
+    _run_agents(
+        env,
+        command,
+        wait_for=out / "ready-for-peer",
+        depart=out / "peer-can-leave" if shrink else None,
+    )
     for rank in range(2):
         joined = json.loads((out / f"joined-{rank}.json").read_text())
         assert joined == {"step": 3, "cursor": 19}
     final = Config.load(out / "config.json")
-    assert final.parallel.dp == 2
+    assert final.parallel.dp == (1 if shrink else 2)
+    generations = sorted((out / "checkpoints").glob("step-*/manifest.json"))
+    sizes = [len(json.loads(path.read_bytes())["shards"]) for path in generations]
+    assert sizes == [1, 1, 2, final.parallel.dp]
     status = json.loads((out / "status.json").read_text())
     assert (status["state"], status["updates"]) == ("completed", 4)
     one = Config.load(out / "config.json", ("parallel.dp=1",))
@@ -132,6 +152,12 @@ def test_join_live_training(tmp_path):
             reference.step(source.next())
         torch.testing.assert_close(
             state["model"], reference.stages.state_dict(), atol=2e-5, rtol=2e-4
+        )
+        torch.testing.assert_close(
+            state["optimizer"]["states"],
+            reference.optimizer.state_dict()["states"],
+            atol=1e-5,
+            rtol=2e-4,
         )
         assert state["progress"]["cursor"] == reference.progress.cursor == 26
     finally:

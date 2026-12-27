@@ -15,7 +15,7 @@ TitanTrain is an MIT-licensed training framework for studying, testing and opera
 | Check | Observed outcome |
 | --- | --- |
 | [Distributed updates](tests/test_trainer.py) | Eight CPU workers ran DP 2 × TP 2 × PP 2 under Gloo, with comparisons against a single-worker reference |
-| [Recovery](docs/recovery.md) | A replacement torchrun worker restored training after an abrupt exit. A second agent joined a live training run while the global batch stayed fixed |
+| [Recovery](docs/recovery.md) | A replacement worker restored training after an abrupt exit. A separate torchrun job grew from one worker to two and returned to one with the same global batch. CUDA allocation recovery also passed |
 | [CUDA training](docs/validation.md#gpu-training-and-numerical-precision) | A GeForce GTX 1650 completed 20 FP16 updates with Triton and no skipped updates. Both checkpoint generations verified |
 | [GPU kernels](docs/validation.md#operator-measurements-on-the-gtx-1650) | All 25 Triton operators and nine native CUDA operators have measured forward and backward comparisons. The reports include cases where PyTorch was faster |
 

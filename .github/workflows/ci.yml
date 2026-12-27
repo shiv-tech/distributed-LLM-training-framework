@@ -49,7 +49,7 @@ jobs:
       - name: Recover from an abrupt worker exit
         if: matrix.python == '3.12'
         run: TITANTRAIN_TEST_RESTART=1 pytest -q tests/test_elastic.py -k supervisor
-      - name: Verify fixed membership and live elastic scale-up
+      - name: Verify fixed membership and live elastic scale-up and scale-down
         if: matrix.python == '3.12'
         run: TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py
       - name: Verify torchrun launch and consolidation

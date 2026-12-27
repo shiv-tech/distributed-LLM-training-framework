@@ -53,6 +53,13 @@ def main():
             path = output / ("joined-" + os.environ["RANK"] + ".json")
             if not path.exists():
                 path.write_text(json.dumps({"step": row["step"], "cursor": row["cursor"]}))
+            if row["step"] == 4 and os.getenv("TT_TEST_DEPART") == "1":
+                # Simulate a lost worker, with no graceful checkpoint. The surviving
+                # agent must restore step three from a two-owner ZeRO-3 generation.
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
+                (output / "peer-can-leave").touch()
+                threading.Event().wait(180)
+                raise TimeoutError("the test supervisor did not remove the second agent")
 
     state = train(cfg, callbacks=(boundary,))
     if world == 2:
