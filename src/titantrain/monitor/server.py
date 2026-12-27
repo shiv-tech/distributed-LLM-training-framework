@@ -122,6 +122,11 @@ def create_app(root: Path, ui: Path | None = None) -> FastAPI:
             cfg = Config.from_dict(config)
             result.update(
                 topology=[asdict(c) for c in coordinates(cfg.parallel)],
+                stage_estimates=[
+                    p.get("estimated_peak")
+                    for p in read_json(path / "plan.json").get("stages", [])
+                    if isinstance(p, dict)
+                ],
                 batch=cfg.batch_size,
                 mode=cfg.train.mode,
                 device=cfg.train.device,
@@ -131,8 +136,16 @@ def create_app(root: Path, ui: Path | None = None) -> FastAPI:
             if file.parent.is_symlink() or file.parent.parent.is_symlink():
                 continue
             record = read_json(file)
-            if record.get("tag") == file.parent.name and "shards" in record:
-                shards = record["shards"]
+            shards = record.get("shards")
+            if (
+                record.get("tag") == file.parent.name
+                and isinstance(shards, list)
+                and shards
+                and all(
+                    isinstance(e, dict) and type(e.get("size")) is int and e["size"] > 0
+                    for e in shards
+                )
+            ):
                 checkpoints.append(
                     {
                         "tag": record["tag"],

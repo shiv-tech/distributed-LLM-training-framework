@@ -440,7 +440,15 @@ i.queued {
 .actions {
   margin-top: 3px;
   gap: 7px;
+  flex-wrap: wrap;
+  max-width: 100%;
   flex: none;
+}
+.measure-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  max-width: 86ch;
 }
 .progress-row {
   font-size: 12px;

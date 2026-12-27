@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import time
 
 import pytest
@@ -50,11 +51,18 @@ def test_read_only(tmp_path, monkeypatch):
     cfg = Config()
     atomic_json(run / "config.json", cfg.to_dict())
     atomic_json(run / "status.json", {"state": "completed"})
+    atomic_json(run / "plan.json", {"stages": [{"estimated_peak": 512}]})
+    atomic_json(
+        run / "checkpoints" / "step-broken" / "manifest.json",
+        {"tag": "step-broken", "shards": [None]},
+    )
     (run / "metrics.jsonl").write_text(json.dumps({"step": 1, "loss": 4.2}) + "\n")
     client = TestClient(create_app(tmp_path))
     assert client.get("/healthz").json()["ok"]
     assert client.get("/api/runs").json()[0]["last"]["loss"] == 4.2
-    assert client.get("/api/runs/smoke").json()["batch"] == cfg.batch_size
+    info = client.get("/api/runs/smoke").json()
+    assert info["batch"] == cfg.batch_size and info["stage_estimates"] == [512]
+    assert info["checkpoints"] == []
     assert client.get("/api/runs/smoke/metrics").json() == [{"step": 1, "loss": 4.2}]
     assert client.get("/api/runs/missing").status_code == 404
     assert client.get("/api/schedule?pp=2&microbatches=3").json()["idle"] == pytest.approx(0.25)
@@ -64,6 +72,36 @@ def test_read_only(tmp_path, monkeypatch):
     private = TestClient(create_app(tmp_path))
     assert private.get("/api/runs").status_code == 401
     assert private.get("/api/runs", headers={"Authorization": "Bearer testread"}).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not os.getenv("TITANTRAIN_TEST_POSTGRES"), reason="set a disposable test PostgreSQL DSN"
+)
+def test_postgres_registry(tmp_path):
+    """Exercise the PostgreSQL registry in an isolated, short-lived schema."""
+    psycopg = pytest.importorskip("psycopg")
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+
+    url = os.environ["TITANTRAIN_TEST_POSTGRES"]
+    name = "titan_test_" + secrets.token_hex(8)
+    schema = sql.Identifier(name)
+    with psycopg.connect(url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+        try:
+            dsn = make_conninfo(url, options=f"-csearch_path={name}")
+            first = Registry(tmp_path, dsn)
+            first.create("local-test", "debug")
+            second = Registry(tmp_path, dsn)
+            assert second.get("local-test") == ("debug", "queued", None)
+            second.set("local-test", "completed", 0)
+            assert first.get("local-test") == ("debug", "completed", 0)
+            assert first.get("missing") is None
+            assert not (tmp_path / ".jobs.sqlite3").exists()
+        finally:
+            admin.execute(sql.SQL("DROP TABLE IF EXISTS {}.titan_jobs").format(schema))
+            admin.execute(sql.SQL("DROP SCHEMA {}").format(schema))
 
 
 @pytest.mark.integration

@@ -45,6 +45,30 @@ def main():
     with TemporaryDirectory(prefix="titantrain-ui-") as tmp:
         root = Path(os.getenv("TITANTRAIN_E2E_DATA", tmp))
         if root == Path(tmp):
+            repo = web.parent
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "torch.distributed.run",
+                    "--standalone",
+                    "--nproc-per-node=2",
+                    "--module",
+                    "titantrain",
+                    "train",
+                    "-c",
+                    "configs/gloo.toml",
+                    "--set",
+                    f"run.output={root / 'gloo'}",
+                ],
+                cwd=repo,
+                env={
+                    **os.environ,
+                    "PYTHONPATH": os.pathsep.join([str(repo / "src"), os.getenv("PYTHONPATH", "")]),
+                },
+                check=True,
+                timeout=180,
+            )
             subprocess.run([sys.executable, __file__, tmp], check=True)
         uvicorn.run(
             create_app(root, ui=web / "dist"),

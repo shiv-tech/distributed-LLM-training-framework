@@ -5,7 +5,7 @@ test("inspect real training output and export visible measurements", async ({
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.goto("/#run/decoder-1m", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "decoder-1m" })).toBeVisible();
   await expect(page.getByText("100.0%")).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(2);
@@ -49,7 +49,7 @@ test("inspect real training output and export visible measurements", async ({
 
 test("mobile layout keeps controls and charts reachable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.goto("/#run/decoder-1m", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "decoder-1m" })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect(
@@ -69,4 +69,42 @@ test("mobile layout keeps controls and charts reachable", async ({ page }) => {
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
+});
+
+test("select a distributed worker and inspect its real counters", async ({
+  page,
+}) => {
+  await page.goto("/#run/gloo");
+  await page.getByRole("button", { name: "Resources" }).click();
+  const picker = page.getByRole("combobox", { name: "Worker rank" });
+  await expect(picker).toHaveValue("0");
+  await picker.selectOption("1");
+  await expect(page.getByText("Rank 1 · Step 4")).toBeVisible();
+  await expect(page.getByText("No GPU metrics")).toBeVisible();
+  await expect(page.getByText("Communication payload")).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(2);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("gloo-rank-1-metrics.csv");
+  const chunks = [];
+  for await (const part of await file.createReadStream()) chunks.push(part);
+  const [header, ...data] = Buffer.concat(chunks).toString().trim().split("\n");
+  const index = header.split(",").indexOf("rank");
+  expect(index).toBeGreaterThanOrEqual(0);
+  expect(data).toHaveLength(4);
+  expect(data.every((line) => line.split(",")[index] === "1")).toBeTruthy();
+  if (process.env.TITANTRAIN_SCREENSHOTS)
+    await page.screenshot({
+      path: process.env.TITANTRAIN_SCREENSHOTS + "/resources.png",
+      animations: "disabled",
+    });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Toggle runs" }).click();
+  await page.getByRole("button", { name: /debug-baseline/ }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByText("100.0%")).toBeVisible();
 });

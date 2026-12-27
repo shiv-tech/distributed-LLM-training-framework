@@ -369,6 +369,136 @@ function Overview({ rows }: { rows: Sample[] }) {
   );
 }
 
+function Resources({
+  run,
+  rows,
+  rank,
+}: {
+  run: Details;
+  rows: Sample[];
+  rank: number;
+}) {
+  const last = rows.at(-1);
+  if (!last)
+    return (
+      <div className="panel empty-row">
+        Waiting for rank {rank} to report a step.
+      </div>
+    );
+  const stage = run.topology?.[rank]?.p;
+  const estimate =
+    last.estimated_peak ??
+    (stage != null ? run.stage_estimates?.[stage] : undefined) ??
+    (run.parallel.pp === 1 ? run.estimated_peak : undefined);
+  const percent = (value?: number) =>
+    value == null ? "—" : fixed(100 * value, 2) + "%";
+  const gpu = last.peak_allocated != null;
+  const activity: [string, string][] = [
+    ["Input loading", duration(last.data_seconds * 1000)],
+    ["Communication payload", memory(last.payload_bytes)],
+    ["Pipeline receive wait", percent(last.pp_wait_fraction)],
+    ["Peak live buffers", number(last.pp_peak_buffers ?? 0)],
+    ["Simulated idle slots", percent(last.pp_simulated_idle)],
+    [
+      "Worker restarts",
+      last.restart_count == null ? "—" : number(last.restart_count),
+    ],
+  ];
+  const capacity: [string, string][] = [
+    ["Stage estimate", memory(estimate)],
+    ["Measured GPU peak", memory(last.peak_allocated)],
+    ["Signed estimate error", percent(last.memory_error_fraction)],
+    ["Peak reserved", memory(last.peak_reserved)],
+    ["Inactive split ratio", percent(last.inactive_split_ratio)],
+    [
+      "GPU utilization",
+      last.gpu_util_pct == null ? "—" : number(last.gpu_util_pct) + "%",
+    ],
+  ];
+  const stats = (entries: [string, string][]) => (
+    <dl className="detail-list">
+      {entries.map(([label, value]) => (
+        <React.Fragment key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  );
+  return (
+    <>
+      <div className="detail-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <h3>
+              <Network size={17} />
+              Worker activity
+            </h3>
+            <small>
+              Rank {rank} · Step {number(last.step)}
+            </small>
+          </div>
+          {stats(activity)}
+        </section>
+        <section className="panel">
+          <div className="panel-head">
+            <h3>
+              <CircuitBoard size={17} />
+              Memory and device
+            </h3>
+            <small>{gpu ? "CUDA allocator" : "No GPU metrics"}</small>
+          </div>
+          {stats(capacity)}
+        </section>
+      </div>
+      <div className="chart-grid">
+        <LinePanel
+          title="Communication"
+          rows={rows}
+          series={[
+            { field: "payload_bytes", name: "Payload bytes", color: navy },
+          ]}
+          integer
+        />
+        {gpu ? (
+          <LinePanel
+            title="GPU memory"
+            rows={rows}
+            series={[
+              { field: "peak_allocated", name: "Peak bytes", color: teal },
+              {
+                field: "estimated_peak",
+                name: "Estimate",
+                color: orange,
+                dashed: true,
+              },
+            ]}
+            integer
+          />
+        ) : (
+          <LinePanel
+            title="Input pipeline"
+            rows={rows}
+            series={[
+              {
+                field: "data_seconds",
+                name: "Load time in seconds",
+                color: teal,
+              },
+            ]}
+          />
+        )}
+      </div>
+      <p className="measure-note">
+        Payload counts logical tensor bytes submitted by this rank. Receive wait
+        measures host time. Simulated idle slots assume equal operation
+        durations. Positive memory error means the estimate exceeded the
+        measured peak.
+      </p>
+    </>
+  );
+}
+
 function download(name: string, rows: Sample[]) {
   const keys = Array.from(
     new Set(rows.flatMap((row) => Object.keys(row))),
@@ -387,11 +517,15 @@ function download(name: string, rows: Sample[]) {
 function RunView({
   run,
   rows,
+  rank,
+  onRank,
   onStop,
   onResume,
 }: {
   run: Details;
   rows: Sample[];
+  rank: number;
+  onRank: (rank: number) => void;
   onStop: () => void;
   onResume: () => void;
 }) {
@@ -427,6 +561,23 @@ function RunView({
           </div>
         </div>
         <div className="actions">
+          {world(run) > 1 && (
+            <label className="select-range">
+              <Network size={14} />
+              <select
+                aria-label="Worker rank"
+                value={rank}
+                onChange={(e) => onRank(Number(e.target.value))}
+              >
+                {run.topology?.map((_, i) => (
+                  <option key={i} value={i}>
+                    Rank {i}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} />
+            </label>
+          )}
           {run.managed && run.job_state === "running" && (
             <button onClick={onStop}>
               <Square size={13} />
@@ -442,7 +593,9 @@ function RunView({
             )}
           <button
             disabled={!rows.length}
-            onClick={() => download(run.name, rows)}
+            onClick={() =>
+              download(run.name + (world(run) > 1 ? "-rank-" + rank : ""), rows)
+            }
             title="Download the loaded steps"
           >
             <Download size={15} />
@@ -462,18 +615,21 @@ function RunView({
         </span>
       </div>
       <nav className="tabs" aria-label="Run details">
-        {["Overview", "Topology", "Checkpoints", "Steps"].map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            aria-current={tab === t ? "page" : undefined}
-          >
-            {t}
-            {t === "Checkpoints" && <em>{run.checkpoints.length}</em>}
-          </button>
-        ))}
+        {["Overview", "Resources", "Topology", "Checkpoints", "Steps"].map(
+          (t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              aria-current={tab === t ? "page" : undefined}
+            >
+              {t}
+              {t === "Checkpoints" && <em>{run.checkpoints.length}</em>}
+            </button>
+          ),
+        )}
       </nav>
       {tab === "Overview" && <Overview rows={rows} />}
+      {tab === "Resources" && <Resources run={run} rank={rank} rows={rows} />}
       {tab === "Topology" && <Topology run={run} />}
       {tab === "Checkpoints" && <Checkpoints run={run} />}
       {tab === "Steps" && <History rows={rows} limit={rows.length} />}
@@ -491,6 +647,13 @@ function App() {
   );
   const [details, setDetails] = useState<Details>();
   const [samples, setSamples] = useState<Sample[]>([]);
+  const [rank, setRank] = useState(0);
+  const selectRank = (next: number) => {
+    if (next !== rank) {
+      setRank(next);
+      setSamples([]);
+    }
+  };
   const [token, setToken] = useState("");
   const [draft, setDraft] = useState("");
   const [profiles, setProfiles] = useState<string[]>([]);
@@ -506,6 +669,7 @@ function App() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const choose = (name: string) => {
+    if (name !== selected) selectRank(0);
     setSelected(name);
     setOpen(false);
     setScreen("runs");
@@ -531,7 +695,9 @@ function App() {
         setProfiles(options);
         const current = list.find((r) => r.name === selected) ?? list[0];
         if (current && screen === "runs") {
-          if (selected !== current.name) {
+          if (selected !== current.name || rank >= world(current)) {
+            setRank(0);
+            setSamples([]);
             setSelected(current.name);
             return;
           }
@@ -539,7 +705,7 @@ function App() {
           const [info, points] = await Promise.all([
             request<Details>(url, token, undefined, signal),
             request<Sample[]>(
-              url + "/metrics?limit=5000",
+              url + "/metrics?limit=5000&rank=" + rank,
               token,
               undefined,
               signal,
@@ -565,7 +731,7 @@ function App() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [token, selected, nonce, screen]);
+  }, [token, selected, nonce, screen, rank]);
   async function action() {
     setBusy(true);
     setActionError("");
@@ -741,6 +907,8 @@ function App() {
               key={selected}
               run={details}
               rows={samples}
+              rank={rank}
+              onRank={selectRank}
               onResume={() => show("resume")}
               onStop={() => show("stop")}
             />

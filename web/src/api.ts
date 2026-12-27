@@ -13,12 +13,22 @@ export type Sample = {
   validation_loss?: number;
   perplexity?: number;
   payload_bytes: number;
+  rank: number;
+  restart_count?: number;
+  allocated?: number;
+  reserved?: number;
   peak_allocated?: number;
   peak_reserved?: number;
+  estimated_peak?: number;
+  memory_error_fraction?: number;
+  inactive_split_ratio?: number;
   gpu_util_pct?: number;
   power_w?: number;
+  temperature_c?: number;
   data_seconds: number;
   pp_wait_fraction: number;
+  pp_peak_buffers?: number;
+  pp_simulated_idle?: number;
   time: number;
 };
 export type Run = {
@@ -55,6 +65,7 @@ export type Details = Run & {
   mode?: string;
   device?: string;
   topology?: Array<{ d: number; p: number; t: number }>;
+  stage_estimates?: number[];
   checkpoints: Array<{ tag: string; shards: number; bytes: number }>;
   gpus: Array<{
     name: string;
