@@ -192,4 +192,16 @@ A [rendered example](../deploy/kubernetes/training.yaml) is also included. Updat
 
 ### Terraform
 
-[deploy/terraform](../deploy/terraform) installs the Helm release on an existing cluster. It assumes a matching image, namespace, PVC, permissions and kubeconfig. It provisions no cloud account, GPU nodes or network. Run `terraform -chdir=deploy/terraform init`, then `terraform -chdir=deploy/terraform validate`. Provide `kubeconfig`, `image` with repository and tag, `claim` and `job_name` through reviewed variables when planning. Inspect the plan and quota before applying to a real environment.
+[deploy/terraform](../deploy/terraform) installs the Helm release on an existing cluster. It assumes a matching image, namespace, PVC, permissions and kubeconfig. It provisions no cloud account, GPU nodes or network.
+
+To reproduce the CI checks without connecting to a cluster, run these commands from the repository root.
+
+```bash
+terraform -chdir=deploy/terraform fmt -check
+terraform -chdir=deploy/terraform init -backend=false -lockfile=readonly -input=false
+terraform -chdir=deploy/terraform validate
+```
+
+The [provider lock file](../deploy/terraform/.terraform.lock.hcl) includes package checksums for Linux and Windows on x86-64. After a provider update, run `terraform -chdir=deploy/terraform providers lock -platform=linux_amd64 -platform=windows_amd64`. Review the signer and the lock file diff before committing. This lets CI verify the installed provider without rewriting the lock file. See [Terraform’s platform selection guide](https://developer.hashicorp.com/terraform/cli/commands/providers/lock).
+
+For deployment, run `terraform -chdir=deploy/terraform init` with the intended backend. Provide `kubeconfig`, `image` with repository and tag, `claim` and `job_name` through reviewed variables when planning. Inspect the plan and quota before applying to a real environment.
