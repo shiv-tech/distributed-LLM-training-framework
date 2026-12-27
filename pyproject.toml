@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "titantrain"
+version = "0.1.0"
+description = "A transparent distributed training engine for decoder-only Transformers"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{name = "TitanTrain contributors"}]
+dependencies = ["torch>=2.7,<2.13", "numpy>=1.26,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "pytest-cov>=6", "ruff>=0.12", "mypy>=1.15", "build>=1.2"]
+data = ["pyarrow>=18", "tokenizers>=0.21", "sentencepiece>=0.2", "datasets>=3.5"]
+storage = ["boto3>=1.36"]
+monitor = ["nvidia-ml-py>=12", "prometheus-client>=0.21", "tensorboard>=2.19",
+           "mlflow-skinny>=3.1", "opentelemetry-sdk>=1.30", "opentelemetry-exporter-otlp-proto-http>=1.30"]
+server = ["fastapi>=0.115,<1", "uvicorn>=0.34", "psycopg[binary]>=3.2,<4", "httpx>=0.28"]
+native = ["cmake>=3.26", "ninja>=1.11", "pybind11>=2.13"]
+
+[project.urls]
+Repository = "https://github.com/shiv-tech/distributed-LLM-training-framework"
+
+[project.scripts]
+titantrain = "titantrain.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "distributed: spawns local Gloo workers",
+    "cuda: requires a CUDA device",
+    "native: requires the compiled TitanTrain extension",
+    "integration: requires optional services or packages",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","UP","B","SIM","RUF"]
+ignore = ["B008","RUF012"]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+ignore_missing_imports = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+files = ["src/titantrain"]
