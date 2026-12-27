@@ -1,0 +1,106 @@
+import json
+from dataclasses import replace
+
+import pytest
+import torch
+
+from titantrain.config import Config, DataConfig, ModelConfig, TrainConfig
+from titantrain.data.corpus import documents, instructions, pack, texts, tokenize_file
+from titantrain.data.loader import BatchSource, BinaryDataset, read_examples, sample_order
+from titantrain.data.tokenizer import BytePair, load_tokenizer
+from titantrain.parallel.topology import Mesh
+
+
+def test_byte_pairs(tmp_path):
+    corpus = ["a pair of pairs", "spaces  are preserved", "विश्व 🌨"] * 3
+    tok = BytePair.train(corpus, 300)
+    assert tok.vocab_size > 258
+    assert tok.merges == BytePair.train(reversed(corpus), 300).merges
+    path = tmp_path / "tokenizer.json"
+    tok.save(path)
+    restored = load_tokenizer("bpe:" + str(path))
+    for text in [*corpus, "\nunknown १२", ""]:
+        assert restored.decode(tok.encode(text)) == text
+    with pytest.raises(ValueError):
+        BytePair([(1, 1000)])
+
+
+def test_text_validation_and_mmap(tmp_path):
+    src = tmp_path / "input.jsonl"
+    src.write_text('{"text":"hello"}\n{"text":"hé"}\n{"text":"he\\u0301"}\n', encoding="utf-8")
+    corpus = list(texts(str(src), deduplicate=True))
+    assert corpus == ["hello", "hé"]
+    tok = BytePair()
+    path = tmp_path / "dataset.bin"
+    total = tokenize_file(corpus, tok, path)
+    dataset = BinaryDataset(str(path), 3, 0, 258)
+    examples = list(pack(documents(corpus, tok), 3, 0))
+    assert sum(int((y != -100).sum()) for _, y in examples) == total - 1
+    assert len(dataset) == len(examples)
+    for a, b in zip(examples, dataset, strict=True):
+        torch.testing.assert_close(a, b)
+    with pytest.raises(ValueError):
+        BinaryDataset(str(path), 4, 0, 20)[0]
+    src.write_text('{"wrong":0}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        list(texts(str(src)))
+
+
+def test_supervision_mask(tmp_path):
+    tok = BytePair()
+    path = tmp_path / "qa.json"
+    path.write_text(json.dumps([{"prompt": "question", "response": "answer"}]))
+    x, y = next(instructions(str(path), tok, 16, 0))
+    assert y[:7].eq(-100).all() and y[-2:].eq(-100).all()
+    assert y[7:14].tolist() == [*tok.encode("answer"), tok.eos_id]
+    assert x[7].item() == tok.encode("n")[0]
+
+
+@pytest.mark.parametrize("size", [1, 11, 64, 97])
+@pytest.mark.parametrize("dp", [1, 2, 5])
+def test_nonduplicating_permutation(size, dp):
+    pos = 0
+    visited = []
+    while pos < size:
+        local = [sample_order(size, pos, 7, dp, d, 17, True) for d in range(dp)]
+        assert len({len(a) for a, _ in local}) == 1
+        visited.extend(i for ids, _ in local for i in ids if i != -1)
+        pos += local[0][1]
+    assert sorted(visited) == list(range(size))
+    assert sample_order(size, 0, 6, dp, 0, 17, True) == sample_order(size, 0, 6, dp, 0, 17, True)
+
+
+@pytest.mark.parametrize(("stream", "workers"), [(True, 0), (False, 0), (False, 1)])
+def test_resume_data(tmp_path, stream, workers):
+    path = tmp_path / "text.txt"
+    path.write_text("one\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    cfg = Config(
+        model=replace(ModelConfig(), context=4),
+        train=TrainConfig(micro_batch=2, accumulation=2),
+        data=DataConfig(path=str(path), shuffle=not stream, workers=workers, streaming=stream),
+    )
+    loader = BatchSource(cfg, Mesh())
+    for _ in range(3):
+        loader.next()
+    cursor = loader.cursor
+    targets = [loader.next(), loader.next()]
+    del loader
+    restored = BatchSource(cfg, Mesh(), cursor)
+    for expected in targets:
+        actual = restored.next()
+        assert expected.ids == actual.ids and expected.consumed == actual.consumed
+        torch.testing.assert_close(expected.microbatches, actual.microbatches)
+
+
+def test_arrow_parquet(tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+
+    table = pa.table({"text": ["first", "second"]})
+    parquet = tmp_path / "file.parquet"
+    pq.write_table(table, parquet)
+    arrow = tmp_path / "data.arrow"
+    with pa.ipc.new_file(str(arrow), table.schema) as writer:
+        writer.write_table(table)
+    assert list(texts(str(parquet))) == list(texts(str(arrow))) == ["first", "second"]
+    assert len(list(read_examples(Config(), str(arrow)))) == 1
