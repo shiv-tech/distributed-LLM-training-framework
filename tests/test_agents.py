@@ -29,27 +29,28 @@ def _agent_env():
     }
 
 
-def _run_agents(env, command, wait_for=None, depart=None):
+def _run_agents(env, command, *, elastic=None, departure="stay"):
     agents = []
     try:
         deadline = time.monotonic() + 750
         for index in range(2):
-            if index and wait_for is not None:
-                while not wait_for.is_file():
+            if index and elastic is not None:
+                while not (elastic / "ready-for-peer").is_file():
                     assert time.monotonic() < deadline, "first group did not commit"
                     assert agents[0].poll() is None, "first agent exited before the second joined"
                     time.sleep(0.25)
-            child = dict(env, TT_TEST_DEPART=str(int(index == 1 and depart is not None)))
+            child = dict(env, TT_TEST_DEPART=departure, TT_TEST_SECOND_AGENT=str(index))
             agents.append(subprocess.Popen(command, env=child, start_new_session=True))
         expected = agents
-        if depart is not None:
-            while not depart.is_file():
+        if departure == "loss":
+            while not (elastic / "peer-can-leave").is_file():
                 assert time.monotonic() < deadline, "two-worker group did not reach departure"
                 assert all(p.poll() is None for p in agents)
                 time.sleep(0.25)
-            # Only terminate our second child. The first agent owns the rendezvous store.
-            agents[1].terminate()
-            assert agents[1].wait(timeout=90) != 0
+            # Model an abrupt node loss. A graceful agent shutdown can close
+            # the entire rendezvous on torch 2.7. The fixture exits on parent loss.
+            agents[1].kill()
+            assert agents[1].wait(timeout=90) == -signal.SIGKILL
             expected = agents[:1]
         while any(p.poll() is None for p in expected):
             assert time.monotonic() < deadline, "two-agent launch timed out"
@@ -103,9 +104,11 @@ def test_two_agents_one_shared_generation(tmp_path):
     os.name != "posix" or os.getenv("TITANTRAIN_TEST_RESIZE") != "1",
     reason="opt-in live torchrun elastic membership change",
 )
-@pytest.mark.parametrize("shrink", [False, True], ids=["grow", "grow-and-shrink"])
-def test_join_live_training(tmp_path, shrink):
-    """Join during step two. Optionally lose the new agent after step three commits."""
+@pytest.mark.parametrize(
+    "departure", ["stay", "loss", "stop"], ids=["grow", "grow-and-shrink", "planned-shrink"]
+)
+def test_join_live_training(tmp_path, departure):
+    """Join during step two. Recover from node loss or resize at a planned stop."""
     import torch
 
     from titantrain.checkpoint import Checkpoints
@@ -126,17 +129,20 @@ def test_join_live_training(tmp_path, shrink):
         "tests/fixtures/resize_worker.py",
         str(out),
     ]
-    _run_agents(
-        env,
-        command,
-        wait_for=out / "ready-for-peer",
-        depart=out / "peer-can-leave" if shrink else None,
-    )
+    _run_agents(env, command, elastic=out, departure=departure)
+    if departure == "stop":
+        # Both workers must agree to stop after one receives SIGTERM. Relaunch
+        # a smaller allocation against the committed two-owner checkpoint.
+        status = json.loads((out / "status.json").read_text())
+        assert (status["state"], status["step"], status["updates"]) == ("interrupted", 3, 3)
+        subprocess.run(
+            command, env=dict(env, NNODES="1", TT_TEST_DEPART="stay"), timeout=350, check=True
+        )
     for rank in range(2):
         joined = json.loads((out / f"joined-{rank}.json").read_text())
         assert joined == {"step": 3, "cursor": 19}
     final = Config.load(out / "config.json")
-    assert final.parallel.dp == (1 if shrink else 2)
+    assert final.parallel.dp == (2 if departure == "stay" else 1)
     generations = sorted((out / "checkpoints").glob("step-*/manifest.json"))
     sizes = [len(json.loads(path.read_bytes())["shards"]) for path in generations]
     assert sizes == [1, 1, 2, final.parallel.dp]

@@ -278,7 +278,7 @@ TITANTRAIN_TEST_AGENTS=1 TITANTRAIN_TEST_RESIZE=1 pytest -q tests/test_agents.py
 TITANTRAIN_TEST_RCLONE="$(command -v rclone)" pytest -q tests/test_storage.py
 ```
 
-The [CI workflow](../.github/workflows/ci.yml) runs the restart, two-agent resize and eight-worker comparison on both supported CPU pairs. The agent tests need a POSIX system, local ports and subprocess launch. To reproduce the distributed test step on Linux, run the following from the repository root.
+The [CI workflow](../.github/workflows/ci.yml) runs the restart, two-agent resize and eight-worker comparison on both supported CPU pairs. The agent tests need a POSIX system, local ports and subprocess launch. They cover growth, abrupt agent loss and a [planned reduction](recovery.md#reducing-the-worker-count) after a cooperative worker stop. To reproduce the distributed test step on Linux, run the following from the repository root.
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GLOO_SOCKET_IFNAME=lo \

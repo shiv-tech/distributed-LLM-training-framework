@@ -5,6 +5,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 from titantrain.config import (
@@ -23,6 +24,8 @@ def main():
         raise RuntimeError("run this membership fixture through test_agents.py")
     output = Path(sys.argv[1])
     world = int(os.environ["WORLD_SIZE"])
+    departure = os.environ["TT_TEST_DEPART"]
+    second = os.getenv("TT_TEST_SECOND_AGENT") == "1"
     cfg = Config(
         model=ModelConfig(33, 6, 12, 2, 3, 1, 25),
         data=DataConfig(synthetic_samples=19),
@@ -53,17 +56,26 @@ def main():
             path = output / ("joined-" + os.environ["RANK"] + ".json")
             if not path.exists():
                 path.write_text(json.dumps({"step": row["step"], "cursor": row["cursor"]}))
-            if row["step"] == 4 and os.getenv("TT_TEST_DEPART") == "1":
-                # Simulate a lost worker, with no graceful checkpoint. The surviving
-                # agent must restore step three from a two-owner ZeRO-3 generation.
+            if second and row["step"] == 3 and departure == "stop":
+                # Exercise the trainer's real signal handler and collective stop vote.
+                signal.raise_signal(signal.SIGTERM)
+            if second and row["step"] == 4 and departure == "loss":
+                # torchrun gives its worker a separate session. Exit without a
+                # checkpoint as soon as the test removes this worker's own agent.
+                parent = os.getppid()
                 signal.signal(signal.SIGTERM, signal.SIG_DFL)
                 (output / "peer-can-leave").touch()
-                threading.Event().wait(180)
+                deadline = time.monotonic() + 180
+                while time.monotonic() < deadline:
+                    if os.getppid() != parent:
+                        os._exit(23)
+                    time.sleep(0.05)
                 raise TimeoutError("the test supervisor did not remove the second agent")
 
     state = train(cfg, callbacks=(boundary,))
     if world == 2:
-        assert state.step == 4 and state.cursor == 26
+        expected = (3, 19) if departure == "stop" else (4, 26)
+        assert (state.step, state.cursor) == expected
 
 
 if __name__ == "__main__":
