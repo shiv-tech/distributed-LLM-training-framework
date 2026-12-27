@@ -115,6 +115,7 @@ The `data.path` format `hf:alias@revision:split` streams through the datasets cl
 | `evaluate_every`, `eval_batches` | 0, 2 | Positive interval evaluates from the beginning of the validation split, up to this number of batches |
 | `patience` | 0 | Stop after this many consecutive validation checks without improvement. Zero disables early stopping |
 | `deterministic` | false | Request deterministic operators. Unsupported operations may raise. Exact floating-point identity across hardware or group layouts is not guaranteed |
+| `cuda_graph` | false | [Replay full training microbatches](kernels.md#training-graphs) on one fixed CUDA worker. Short microbatches and validation run eagerly |
 
 [Architecture](architecture.md) describes the parallel fields, scheduling and loss normalization. [Recovery](recovery.md) describes the run and restart options. [Operations](operations.md) covers metric and trace destinations.
 

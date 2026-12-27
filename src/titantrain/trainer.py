@@ -97,6 +97,8 @@ class Trainer:
         if cfg.data.path and t.evaluate_every and not cfg.data.validation:
             raise ValueError("supply an explicit validation split for real training data")
         precision_dtype(t.precision, mesh.device)
+        if t.cuda_graph and mesh.device.type != "cuda":
+            raise ValueError("training graph replay requires a CUDA device")
         if t.kernel == "triton" and mesh.device.type != "cuda":
             raise ValueError("Triton training requires CUDA")
         if t.kernel == "native":
@@ -282,6 +284,7 @@ class Trainer:
         stats = self.pipeline.stats
         memory = memory_stats(mesh.device)
         partition = self.optimizer.partition
+        graph = self.pipeline.graph
         return {
             "step": self.progress.step,
             "updates": self.optimizer.steps,
@@ -301,6 +304,8 @@ class Trainer:
             **(stats.timer.report() if stats.timer else {}),
             "pp_peak_buffers": stats.peak_buffers,
             "pp_simulated_idle": stats.simulated_idle_fraction,
+            "graph_replays": graph.replays if graph else 0,
+            "eager_microbatches": graph.eager if graph else len(batch.microbatches),
             **(
                 {
                     "grad_buckets": len(partition.buckets),

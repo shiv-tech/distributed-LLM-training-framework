@@ -25,7 +25,9 @@ def region(name: str) -> AbstractContextManager:
 
 
 Interval = tuple[float, float]
-REGIONS = frozenset({"input", "forward", "backward", "synchronize", "optimizer", "validation"})
+REGIONS = frozenset(
+    {"input", "forward", "backward", "synchronize", "optimizer", "validation", "cuda_graph"}
+)
 GPU = {"kernel": "compute", "gpu_memcpy": "copy", "gpu_memset": "memset"}
 
 

@@ -218,6 +218,7 @@ class TrainConfig:
     weights: str = ""
     lora_rank: int = 8
     lora_alpha: float = 16.0
+    cuda_graph: bool = False
 
     def __post_init__(self) -> None:
         positive(
@@ -253,6 +254,15 @@ class TrainConfig:
         one_of("decay", self.decay, "constant linear cosine")
         one_of("device", self.device, "auto cuda cpu")
         one_of("kernel", self.kernel, "torch triton native")
+        if self.cuda_graph:
+            if self.device == "cpu":
+                raise ValueError("training graphs require CUDA")
+            if self.recompute or self.offload_activations:
+                raise ValueError(
+                    "training graphs require resident activations without recomputation"
+                )
+            if self.precision == "fp8" or self.mode == "qlora":
+                raise ValueError("training graphs do not support FP8 or quantized adapters")
         if self.kernel == "native" and self.precision != "fp32":
             raise ValueError("native CUDA training requires fp32")
         one_of("mode", self.mode, "pretrain continue full sft lora qlora")
@@ -334,6 +344,10 @@ class Config:
             raise ValueError("streaming requires a path, shuffle=false and workers=0")
         if p.elastic and not t.global_batch:
             raise ValueError("set global_batch to preserve effective batch under elastic DP")
+        if t.cuda_graph and (p.world_size != 1 or p.zero or p.elastic):
+            raise ValueError("training graphs require one fixed worker and ZeRO stage 0")
+        if t.cuda_graph and p.schedule != "1f1b":
+            raise ValueError("training graphs require a 1f1b microbatch schedule")
         if t.kernel == "triton" and t.device == "cpu":
             raise ValueError("Triton training requires a supported CUDA GPU")
         if t.kernel == "native" and t.device == "cpu":

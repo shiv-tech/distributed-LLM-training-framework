@@ -30,6 +30,8 @@ _METRICS = frozenset(
         "grad_norm",
         "grad_buckets",
         "grad_buckets_in_backward",
+        "graph_replays",
+        "eager_microbatches",
         "loss_scale",
         "skipped",
         "step_seconds",

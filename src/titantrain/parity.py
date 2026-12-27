@@ -137,6 +137,7 @@ def _workload(cfg: Config, state: dict) -> dict:
     train = asdict(cfg.train)
     for key in (
         "device",
+        "cuda_graph",
         "kernel",
         "micro_batch",
         "accumulation",

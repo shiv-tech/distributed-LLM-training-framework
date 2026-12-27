@@ -78,6 +78,7 @@ The console displays up to 5,000 recent steps for the selected worker. It refres
 | `pp_wait_fraction`, `pp_simulated_idle` | Host receive wait fraction and simulated empty schedule slots, respectively |
 | `pp_wait_seconds`, `pp_elapsed_seconds` | Local receive waits and total host pipeline time |
 | `grad_buckets_in_backward`, `grad_buckets` | Stage-2 reduce-scatter buckets launched during backward and total scheduled buckets on this rank. Use a trace to measure actual overlap |
+| `graph_replays`, `eager_microbatches` | Counts of training microbatches executed by CUDA Graph replay and the ordinary path. Excludes capture warmup and validation |
 | `pp_stream_wait_seconds`, `pp_stream_seconds`, `pp_stream_wait_fraction` | CUDA compute-stream events around pipeline receives and the full pipeline window on multi-stage CUDA runs |
 | `peak_allocated`, `peak_reserved` | Peak CUDA allocator counters since the start of the training step |
 | `inactive_split_ratio` | Current inactive split bytes divided by reserved bytes. This is one indicator of fragmentation |

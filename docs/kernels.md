@@ -157,11 +157,25 @@ bash scripts/benchmark.sh runs/benchmarks
 
 Select an appropriate backend and installed optional libraries. Kernel timings use a host clock and synchronize CUDA after each sample. The result covers Python dispatch, copies and device computation. `--backward` includes the forward pass and gradient evaluation. The harness checks the requested outputs or derivatives against the PyTorch reference before timing. It reports median, minimum, nearest-rank p95, shapes, maximum absolute error, device and dtype. Compare the matching reference row from the same run. Shape changes, compiler warmup, power limits, other workloads, host synchronization and clock variability affect results.
 
-`--graph` adds separate `eager` and `cuda_graph` rows for forward operators. [CudaReplay](../src/titantrain/runtime.py) requires a pure, capture-safe callable, stable input shapes, strides, dtypes and devices, and one tensor output. It copies each input into a static buffer and returns an owned output copy. A lock and event fence order callers across streams. The timing includes these copies and omits capture. It is possible for a small graph to take longer than an eager call. Graph replay is opt-in and independent of the ordinary training loop.
+`--graph` adds separate `eager` and `cuda_graph` rows for forward operators. [CudaReplay](../src/titantrain/runtime.py) requires a pure, capture-safe callable, stable input shapes, strides, dtypes and devices, and one tensor output. It copies each input into a static buffer and returns an owned output copy. A lock and event fence order callers across streams. The timing includes these copies and omits capture. It is possible for a small graph to take longer than an eager call.
 
 The precision suite trains from the same seed and reports loss sequences, overflows, allocated peaks, effective valid-token rate and final weight RMSE against FP32. It skips unavailable precisions. The communication suite checks the sum, times rank-local samples and uses the slowest rank's median. Algorithm bandwidth is input bytes divided by elapsed seconds. The conventional all-reduce bus normalization multiplies this by `2 × (world − 1) / world`. This normalized metric cannot establish the bandwidth of a specific physical link.
 
 Use `bash scripts/profile.sh torch` to write Chrome traces, `bash scripts/profile.sh systems` for Nsight Systems and `bash scripts/profile.sh compute` for Nsight Compute. The NVIDIA commands require the matching tools, driver permissions and available profiling counters. PyTorch's CUDA profiling activity uses its installed tracing backend, which may require CUPTI. Keep profiling separate from ordinary speed measurements. Inspect kernel duration, launch gaps, overlapping streams and memory traffic before changing a block size or making a speed claim.
+
+## Training graphs
+
+Set `train.cuda_graph=true` to replay a full training microbatch on one CUDA device with ZeRO disabled. Use the default `1f1b` schedule, a fixed worker group, resident activations, FP32, FP16 or supported BF16, and a capture-safe kernel backend. Activation recomputation, FP8 projections and QLoRA are incompatible with this option.
+
+```bash
+titantrain train -c configs/gpu.toml --set train.cuda_graph=true --set run.output=runs/replay
+titantrain bench training -c configs/gpu.toml --warmup 4 --repeats 10 --out runs/eager.json
+titantrain bench training -c configs/gpu.toml --set train.cuda_graph=true --warmup 4 --repeats 10 --out runs/replay.json
+```
+
+[TrainingGraph](../src/titantrain/cuda_graph.py) warms the decoder on a side stream and restores the random generators after capture. It records the forward pass, token loss sum and scaled backward pass. It reuses the same gradient storage across microbatches. Each update clears the buffers and copies in the new loss multiplier, including both token normalization and the current scale. The caller retains control of overflow checks, clipping, optimizer updates, validation and publication. Restoring a checkpoint builds a new graph on the first complete microbatch.
+
+Short final microbatches run eagerly with their original masks. Inspect `graph_replays` and `eager_microbatches` in the step log. The benchmark reports `mixed` when the measurement window uses both paths. Capture costs time and its memory pool can increase peak allocation. Include warmup steps to measure steady-state throughput and inspect the reported allocation before raising batch size. Changes to parameter or buffer storage invalidate the graph. See [PyTorch CUDA Graph semantics](https://docs.pytorch.org/docs/main/notes/cuda.html#cuda-graphs) and [restart, gradient and RNG tests](../tests/test_training_graph.py).
 
 ## Reading a profile
 

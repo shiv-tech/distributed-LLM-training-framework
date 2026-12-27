@@ -11,6 +11,7 @@ import torch
 from torch import Tensor, nn
 
 from ..config import Config
+from ..cuda_graph import TrainingGraph
 from ..model import DecoderStage
 from ..monitor.trace import region
 from .comm import Pending
@@ -90,6 +91,16 @@ class Pipeline:
         self.stages, self.mesh, self.config = stages, mesh, config
         self.criterion = ParallelCrossEntropy(mesh.tp)
         self.stats = PipelineStats()
+        self.graph = (
+            TrainingGraph(
+                stages["0"],
+                self.criterion,
+                (min(config.train.micro_batch, config.batch_size), config.model.context),
+                mesh.device,
+            )
+            if config.train.cuda_graph
+            else None
+        )
 
     def _receive(self, edge: int, backward: bool, shape: tuple[int, ...]) -> Tensor:
         channel = self.mesh.channels[edge, backward]
@@ -116,6 +127,13 @@ class Pipeline:
         context: Callable[[], AbstractContextManager] = nullcontext,
     ) -> Tensor:
         """Return the detached local loss sum on every stage. multiplier scales backward only."""
+        if self.graph is not None and train:
+            start = perf_counter()
+            loss = self.graph.accumulate(batches, multiplier, last_backward, context)
+            self.stats = PipelineStats(
+                operations=2 * len(batches), peak_buffers=1, elapsed_seconds=perf_counter() - start
+            )
+            return loss
         p = self.mesh.config
         schedule = plan(p.pp, len(batches), p.schedule, p.chunks, train)
         timeline = list(schedule.local(self.mesh.pp.index))

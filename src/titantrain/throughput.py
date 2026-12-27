@@ -31,6 +31,7 @@ def _workload(cfg: Config, inputs: dict, warmup: int, repeats: int) -> str | Non
     data = asdict(cfg.data)
     for name in (
         "device",
+        "cuda_graph",
         "micro_batch",
         "accumulation",
         "global_batch",
@@ -145,9 +146,14 @@ def training(cfg: Config, mesh: Mesh, warmup: int, repeats: int) -> dict[str, An
     tokens = sum(row["valid_tokens"] for row in rows)
     wall = max(rank["wall_seconds"] for rank in ranks)
     durations = sorted(row["step_seconds"] for row in rows)
+    replays = sum(row["graph_replays"] for row in rows)
+    eager = sum(row["eager_microbatches"] for row in rows)
     return {
         "type": "measured",
         "suite": "training",
+        "execution": "mixed" if replays and eager else "cuda_graph" if replays else "eager",
+        "graph_replays": replays,
+        "eager_microbatches": eager,
         **provenance(),
         "hardware": hardware(mesh.device).to_dict(),
         "device": mesh.device.type,

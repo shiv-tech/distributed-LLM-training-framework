@@ -78,6 +78,8 @@ def test_training_cli_and_measurement_rules(tmp_path):
     assert not run.exists()
     report = json.loads((tmp_path / "bench.json").read_bytes())
     assert report["suite"] == "training" and report["world_size"] == 1
+    assert report["execution"] == "eager"
+    assert report["graph_replays"] == 0 and report["eager_microbatches"] == 4
     assert report["valid_tokens"] == 7 * 8
     assert [row["step"] for row in report["samples"]] == [2, 3]
     assert [row["valid_tokens"] for row in report["samples"]] == [40, 16]
