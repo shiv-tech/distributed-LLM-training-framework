@@ -645,6 +645,9 @@ progress::-moz-progress-bar {
 .plot {
   height: clamp(200px, 25vh, 300px);
   margin: 0 7px;
+  /* The previous canvas width can survive until the next ResizeObserver callback. */
+  contain: inline-size;
+  overflow: hidden;
 }
 .axis-caption {
   text-align: center;
@@ -1006,7 +1009,7 @@ progress::-moz-progress-bar {
   }
   .chart-grid,
   .detail-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .metrics-grid,
   .sim-summary {

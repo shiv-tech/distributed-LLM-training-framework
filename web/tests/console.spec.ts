@@ -1,4 +1,32 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function verifyPlotWidths(page: Page) {
+  const plots = page.locator(".plot");
+  await expect(plots).toHaveCount(2);
+  await expect
+    .poll(() =>
+      plots.evaluateAll((nodes) =>
+        nodes.every((node) => {
+          const canvas = node.querySelector("canvas");
+          return (
+            !!canvas &&
+            canvas.clientWidth > 0 &&
+            Math.abs(canvas.clientWidth - node.clientWidth) <= 1
+          );
+        }),
+      ),
+    )
+    .toBe(true);
+}
+
+test("the built console ships its third-party notices", async ({ request }) => {
+  const licenses = await request.get("/THIRD_PARTY_LICENSES.md");
+  const notices = await request.get("/NOTICE.txt");
+  expect(licenses.ok() && notices.ok()).toBeTruthy();
+  expect(await licenses.text()).toMatch(/react-dom/);
+  expect(await notices.text()).toMatch(/SIL OPEN FONT LICENSE/i);
+  expect(await notices.text()).toContain("echarts/NOTICE");
+});
 
 test("inspect real training output and export visible measurements", async ({
   page,
@@ -144,6 +172,7 @@ test("select a distributed worker and inspect its real counters", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await verifyPlotWidths(page);
   await page.getByRole("button", { name: "Toggle runs" }).click();
   await page.getByRole("button", { name: /debug-baseline/ }).click();
   await expect(picker).toHaveCount(0);

@@ -1,8 +1,10 @@
 import { Activity, Timer } from "lucide-react";
 import { fixed, number, type TraceSummary } from "./api";
 
-const time = (us: number) =>
-  us < 1000 ? fixed(us, 1) + " µs" : fixed(us / 1000, 2) + " ms";
+const time = (us: number) => {
+  if (us >= 1_000_000) return fixed(us / 1_000_000, 2) + " s";
+  return us < 1000 ? fixed(us, 1) + " µs" : fixed(us / 1000, 2) + " ms";
+};
 
 const labels: Record<string, string> = {
   input: "Input",
