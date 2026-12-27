@@ -6,6 +6,7 @@ import torch
 
 from titantrain.config import Config, DataConfig, ModelConfig, TrainConfig
 from titantrain.data.corpus import documents, instructions, pack, texts, tokenize_file
+from titantrain.data.identity import input_identity
 from titantrain.data.loader import BatchSource, BinaryDataset, read_examples, sample_order
 from titantrain.data.tokenizer import BytePair, load_tokenizer
 from titantrain.parallel.topology import Mesh
@@ -23,6 +24,45 @@ def test_byte_pairs(tmp_path):
         assert restored.decode(tok.encode(text)) == text
     with pytest.raises(ValueError):
         BytePair([(1, 1000)])
+
+
+def test_data_identity(tmp_path):
+    source = tmp_path / "data"
+    source.mkdir()
+    first = source / "first.txt"
+    first.write_bytes(b"a" * 200000)
+    (source / "ignore.tmp").write_bytes(b"ignored")
+    tok = tmp_path / "vocab.json"
+    BytePair().save(tok)
+    cfg = DataConfig(path=str(source), tokenizer="bpe:" + str(tok))
+    sampled = input_identity(cfg)
+    full = input_identity(replace(cfg, fingerprint="full"))
+    assert sampled["train"]["files"] == 1
+    first.write_bytes(b"a" * 100000 + b"b" + b"a" * 99999)
+    assert input_identity(cfg) == sampled
+    assert input_identity(replace(cfg, fingerprint="full")) != full
+    BytePair([(3, 4)]).save(tok)
+    assert input_identity(cfg)["tokenizer"] != sampled["tokenizer"]
+    assert input_identity(DataConfig(path="hf:wikitext@locked:train"))["train"]["kind"] == "hub"
+    with pytest.raises(ValueError):
+        DataConfig(fingerprint="typo")
+
+
+def test_hub_revision_forwarded(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    calls = []
+
+    def load(repo, subset, **kwargs):
+        calls.append((repo, subset, kwargs))
+        return [{"text": "example"}]
+
+    monkeypatch.setitem(sys.modules, "datasets", SimpleNamespace(load_dataset=load))
+    assert list(texts("hf:wikitext@locked:validation")) == ["example"]
+    assert calls[0][2] == {"revision": "locked", "streaming": True, "split": "validation"}
+    with pytest.raises(ValueError):
+        list(texts("hf:missing"))
 
 
 def test_text_validation_and_mmap(tmp_path):

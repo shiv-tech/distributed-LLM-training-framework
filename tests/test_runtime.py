@@ -6,16 +6,36 @@ import torch
 from titantrain.config import Config, ModelConfig, ParallelConfig
 from titantrain.parallel.pipeline import make_stages
 from titantrain.parallel.topology import Mesh
-from titantrain.planning import _counts, estimate, max_microbatch, recommend
+from titantrain.planning import _counts, estimate, estimate_stages, max_microbatch, recommend
 from titantrain.runtime import (
     CopyEngine,
     CudaReplay,
     LifetimeTracker,
     TensorSpec,
     Workspace,
+    gpu_links,
     hardware,
+    rdma_ports,
     storage_dtype,
 )
+
+
+def test_hardware_scope_and_fabric_parsing(tmp_path, monkeypatch):
+    assert gpu_links(None) is None
+    table = " GPU0 GPU1 GPU2 CPU Affinity\nGPU0 X NV4 SYS 0-11\nGPU1 NV4 X PHB 0-11\nGPU2 SYS PHB X 12-23"
+    assert gpu_links(table) == {"GPU0-GPU1": "NV4", "GPU0-GPU2": "SYS", "GPU1-GPU2": "PHB"}
+    assert rdma_ports(tmp_path) is None
+    port = tmp_path / "mlx5_1" / "ports" / "1"
+    port.mkdir(parents=True)
+    (port / "link_layer").write_text("Ethernet\n")
+    assert rdma_ports(tmp_path) == {"mlx5_1/1": {"link_layer": "Ethernet"}}
+
+    def forbidden(*args):
+        pytest.fail("a CPU worker should not query a CUDA context")
+
+    monkeypatch.setattr(torch.cuda, "device_count", forbidden)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", forbidden)
+    assert hardware(torch.device("cpu")).gpus == []
 
 
 def test_workspace():
@@ -53,6 +73,14 @@ def test_estimates():
     estimate0 = estimate(cfg)
     assert estimate0.parameters == cfg.model.parameters() * 4
     assert estimate0.report(estimate0.total)["error_fraction"] == 0
+    with pytest.raises(ValueError, match="positive microbatch"):
+        estimate(cfg, 0)
+    pipeline = Config(parallel=ParallelConfig(pp=3))
+    stages = estimate_stages(pipeline)
+    assert [e.stage for e in stages] == [0, 1, 2]
+    assert stages[1].parameters < stages[0].parameters
+    assert stages[1].workspace < stages[2].workspace
+    assert max(e.total for e in stages) == estimate(pipeline).total
     assert max_microbatch(cfg, 1) == 0
     assert max_microbatch(cfg, 10**9) == 2
     for item in recommend(cfg, 4, 2**30, 2):

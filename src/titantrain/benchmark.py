@@ -147,7 +147,7 @@ def kernels(
             )
     return {
         "type": "measured",
-        "hardware": hardware().to_dict(),
+        "hardware": hardware(device).to_dict(),
         "device": str(device),
         "dtype": str(dtype),
         "warmup": warmup,
@@ -196,7 +196,7 @@ def communication(
         "warmup": warmup,
         "repeats": repeats,
         "samples": reports,
-        "hardware": hardware().to_dict(),
+        "hardware": hardware(mesh.device).to_dict(),
     }
 
 
@@ -243,4 +243,4 @@ def precision(cfg: Config, mesh: Mesh, steps: int = 5) -> dict[str, Any]:
         finally:
             trainer.close()
             del trainer
-    return {"type": "measured", "hardware": hardware().to_dict(), "samples": outputs}
+    return {"type": "measured", "hardware": hardware(mesh.device).to_dict(), "samples": outputs}

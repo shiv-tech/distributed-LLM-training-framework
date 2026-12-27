@@ -39,6 +39,30 @@ def test_scheduler():
     assert learning_rate(replace(t, decay="cosine"), 5) == pytest.approx(0.1)
 
 
+def test_completed_async_generation_publishes_at_next_boundary(tmp_path, monkeypatch):
+    cfg = replace(
+        tiny(device="cpu"),
+        run=RunConfig(output=str(tmp_path), checkpoint_every=2, asynchronous=True),
+    )
+    original = Checkpoints.save
+
+    def finish_io(self, *args, **kwargs):
+        tag = original(self, *args, **kwargs)
+        # Deterministically finish the background I/O before the next step.
+        self.pending[1].result(timeout=30)
+        assert not self.writing
+        return tag
+
+    monkeypatch.setattr(Checkpoints, "save", finish_io)
+
+    def committed_before_next_save(row):
+        if row["step"] == 4:
+            assert len(list((tmp_path / "checkpoints").glob("*/manifest.json"))) == 1
+
+    train(cfg, (committed_before_next_save,))
+    assert len(list((tmp_path / "checkpoints").glob("*/manifest.json"))) == 2
+
+
 @pytest.mark.parametrize("stage", [0, 3])
 def test_resume_reproduces_updates_and_callbacks(tmp_path, stage):
     cfg = tiny(evaluate_every=2, deterministic=True, device="cpu")
@@ -103,15 +127,39 @@ def test_initialization_modes(tmp_path, mode):
         torch.testing.assert_close(merged(x), runner.stages["0"](x), atol=1e-6, rtol=1e-5)
 
 
+def test_resume_finetune_requires_same_input_but_no_base_file(tmp_path):
+    source = tmp_path / "qa.jsonl"
+    source.write_text('{"prompt":"Q","response":"A"}\n')
+    base = tmp_path / "source.pt"
+    model = ModelConfig(258, 8, 16, 2, 4, 1, 32)
+    Transformer(model).save(base)
+    cfg = Config(
+        model=model,
+        data=DataConfig(path=str(source)),
+        train=TrainConfig(steps=1, mode="sft", weights=str(base), device="cpu"),
+        run=RunConfig(output=str(tmp_path / "finetune"), checkpoint_every=1),
+    )
+    assert train(cfg).tokens == 2
+    base.unlink()
+    retry = replace(cfg, run=replace(cfg.run, resume=True), train=replace(cfg.train, steps=2))
+    assert train(retry).tokens == 4
+    source.write_text('{"prompt":"Q","response":"B"}\n')
+    with pytest.raises(ValueError, match="content changed"):
+        train(retry)
+    with pytest.raises(ValueError, match="prompt and response"):
+        replace(cfg, data=DataConfig(path="bad.bin"))
+
+
 def _hybrid(mesh):
-    cfg = tiny()
-    for zero in (0, 2, 3):
+    cfg = tiny(device=mesh.device.type)
+    reference_mesh = Mesh(device=mesh.device)
+    for zero in (0, 1, 2, 3):
         mesh.config = replace(mesh.config, zero=zero)
         parallel = replace(cfg, parallel=mesh.config)
         actual = Trainer(parallel, mesh)
-        expected = Trainer(cfg, Mesh())
+        expected = Trainer(cfg, reference_mesh)
         local = BatchSource(parallel, mesh)
-        global_source = BatchSource(cfg, Mesh())
+        global_source = BatchSource(cfg, reference_mesh)
         for _ in range(2):
             ref = expected.step(global_source.next())
             row = actual.step(local.next())
@@ -141,3 +189,17 @@ def test_hybrid(tmp_path, dp, tp, pp):
     if dp * tp * pp >= 8 and not os.getenv("TITANTRAIN_TEST_8"):
         pytest.skip("set TITANTRAIN_TEST_8=1 to run eight concurrent workers")
     launch(tmp_path, ParallelConfig(dp=dp, tp=tp, pp=pp, sequence=tp > 1, timeout_s=90), _hybrid)
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize(("dp", "tp", "pp"), [(2, 1, 1), (1, 2, 1), (1, 1, 2), (2, 2, 2)])
+def test_nccl_updates(tmp_path, dp, tp, pp):
+    """Compare every local FP32 weight shard to an unpartitioned model on the same GPU."""
+    if not torch.distributed.is_nccl_available() or torch.cuda.device_count() < dp * tp * pp:
+        pytest.skip(f"requires NCCL and {dp * tp * pp} visible GPUs")
+    launch(
+        tmp_path,
+        ParallelConfig(dp=dp, tp=tp, pp=pp, sequence=tp > 1, timeout_s=180),
+        _hybrid,
+        device="cuda",
+    )

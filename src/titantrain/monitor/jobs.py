@@ -40,32 +40,35 @@ def read_json(path: Path) -> dict:
 
 
 def tail(path: Path, limit: int) -> list[dict]:
-    """Read only the tail of a growing JSONL file. Ignore a torn final line."""
-    if path.is_symlink() or not path.is_file():
+    """Read a bounded suffix, ignoring torn lines and superseded steps after a restart."""
+    if limit <= 0 or path.is_symlink() or not path.is_file():
         return []
+    result: list[dict] = []
     with path.open("rb") as stream:
         stream.seek(0, os.SEEK_END)
         pos = stream.tell()
-        chunks = []
-        lines = 0
-        while pos and lines <= limit:
-            size = min(65536, pos)
+        floor = max(0, pos - 16 * 1024**2)
+        carry = b""
+        while pos > floor and len(result) < limit:
+            size = min(65536, pos - floor)
             pos -= size
             stream.seek(pos)
-            chunk = stream.read(size)
-            chunks.append(chunk)
-            lines += chunk.count(b"\n")
-            if len(chunks) >= 256:
-                break
-    result = []
-    for line in b"".join(reversed(chunks)).splitlines()[-limit - 1 :]:
-        try:
-            row = json.loads(line)
-            if isinstance(row, dict) and "step" in row:
-                result.append(row)
-        except ValueError:
-            continue
-    return result[-limit:]
+            lines = (stream.read(size) + carry).split(b"\n")
+            carry = lines.pop(0) if pos else b""
+            for line in reversed(lines):
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or type(row.get("step")) is not int:
+                    continue
+                if not result or row["step"] < result[-1]["step"]:
+                    result.append(row)
+                    if len(result) == limit:
+                        break
+    return result[::-1]
 
 
 class Registry:

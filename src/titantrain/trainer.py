@@ -21,8 +21,10 @@ import torch
 from .adapters import inject_lora
 from .checkpoint import Checkpoints, restore_random, snapshot
 from .config import Config, ModelConfig, TrainConfig
+from .data.identity import input_identity
 from .data.loader import Batch, BatchSource
 from .monitor.events import Events, Profiler
+from .monitor.files import atomic_json
 from .optim.engine import Optimizer
 from .optim.precision import LossScaler, autocast, precision_dtype
 from .optim.shard import ParameterShards
@@ -31,6 +33,7 @@ from .parallel.pipeline import Pipeline, make_stages
 from .parallel.tensor import load_full_weights, sync_replicas
 from .parallel.topology import Mesh
 from .planning import estimate
+from .recovery import record_oom, restart_config
 from .runtime import memory_stats, oom_report
 
 logger = logging.getLogger(__name__)
@@ -80,7 +83,14 @@ def stop_signals() -> Iterator[threading.Event]:
 
 
 class Trainer:
-    def __init__(self, cfg: Config, mesh: Mesh, *, callbacks: tuple[Callback, ...] = ()):
+    def __init__(
+        self,
+        cfg: Config,
+        mesh: Mesh,
+        *,
+        callbacks: tuple[Callback, ...] = (),
+        store: Checkpoints | None = None,
+    ):
         self.cfg = cfg = replace(cfg, parallel=mesh.config)
         self.mesh, self.callbacks = mesh, callbacks
         t, p = cfg.train, cfg.parallel
@@ -89,9 +99,33 @@ class Trainer:
         precision_dtype(t.precision, mesh.device)
         if t.kernel == "triton" and mesh.device.type != "cuda":
             raise ValueError("Triton training requires CUDA")
+        self.inputs = input_identity(cfg.data)
+        mesh.agree(
+            "model, input or training settings",
+            {
+                "model": asdict(cfg.model),
+                "train": asdict(t) | {"weights": bool(t.weights)},
+                "inputs": self.inputs,
+                "data": {
+                    k: v
+                    for k, v in asdict(cfg.data).items()
+                    if k not in {"path", "validation", "workers", "prefetch"}
+                },
+                "resume": cfg.run.resume,
+                "checkpoint_every": cfg.run.checkpoint_every,
+                "asynchronous": cfg.run.asynchronous,
+                "oom_backoff": cfg.run.oom_backoff,
+                "s3": cfg.run.s3,
+            },
+        )
+        self._checked_resume = False
+        initial_state = None
+        if store is not None and cfg.run.resume:
+            initial_state = store.restore()
+            self._checked_resume = True
         _seed(t.seed)
         self.stages = make_stages(cfg, mesh)
-        if t.weights:
+        if t.weights and initial_state is None:
             initial = torch.load(t.weights, map_location="cpu", weights_only=True)
             if ModelConfig(**initial["config"]) != cfg.model:
                 raise ValueError("model configuration differs from portable weights")
@@ -130,14 +164,22 @@ class Trainer:
         if p.sequence:
             self.stream_seed += mesh.tp.index
         _seed(self.stream_seed)
+        if initial_state is not None:
+            try:
+                self.load(initial_state)
+            except BaseException:
+                self.close()
+                raise
 
     def state(self) -> dict:
         return snapshot(
             self.cfg, self.mesh, self.stages, self.optimizer, self.scaler, asdict(self.progress)
-        )
+        ) | {"inputs": self.inputs}
 
     def load(self, state: dict) -> None:
         old = Config.from_dict(state["config"])
+        if "inputs" in state and self.inputs != state["inputs"]:
+            raise ValueError("dataset or tokenizer content changed since the last checkpoint")
         if (
             old.model != self.cfg.model
             or old.data != self.cfg.data
@@ -145,6 +187,12 @@ class Trainer:
             or old.train.mode != self.cfg.train.mode
             or old.train.seed != self.cfg.train.seed
             or old.train.precision != self.cfg.train.precision
+            or old.parallel.sequence != self.cfg.parallel.sequence
+            or (
+                old.train.mode == "lora"
+                and (old.train.lora_rank, old.train.lora_alpha)
+                != (self.cfg.train.lora_rank, self.cfg.train.lora_alpha)
+            )
         ):
             raise ValueError(
                 "incompatible restart. For a new run, initialize from exported weights"
@@ -155,6 +203,7 @@ class Trainer:
             raise ValueError("scheduler and optimizer disagree")
         self.scaler = LossScaler(**state["scaler"])
         self.progress = Progress(**state["progress"])
+        self._checked_resume = True
         if old.parallel.dp == self.cfg.parallel.dp:
             restore_random(state["rng"], self.mesh.device)
         else:
@@ -180,6 +229,8 @@ class Trainer:
             self.mesh.world,
             *self.mesh.channels.values(),
         )
+        if self.mesh.endpoints is not None:
+            groups += (self.mesh.endpoints,)
         return sum(sum(group.payload.values()) for group in groups)
 
     def step(self, batch: Batch) -> dict[str, Any]:
@@ -269,12 +320,14 @@ class Trainer:
 
     def fit(self, store: Checkpoints, events: Events, stop: threading.Event) -> Progress:
         cfg, mesh = self.cfg, self.mesh
-        if cfg.run.resume:
+        if cfg.run.resume and not self._checked_resume:
             state = store.restore()
             if state is not None:
                 self.load(state)
                 del state
         progress = self.progress
+        if mesh.rank == 0:
+            atomic_json(Path(cfg.run.output) / "inputs.json", self.inputs)
         source = BatchSource(cfg, mesh, progress.cursor)
         events.status("running", step=progress.step)
         profile = Profiler(cfg, mesh)
@@ -287,9 +340,11 @@ class Trainer:
                 row = self.step(batch)
                 row.update(data_seconds=load_seconds, first_sample=batch.ids[0])
                 if "peak_allocated" in row:
+                    peak = row["peak_allocated"]
                     row.update(
                         estimated_peak=events.plan.total,
-                        memory_error_bytes=events.plan.total - row["peak_allocated"],
+                        memory_error_bytes=events.plan.total - peak,
+                        memory_error_fraction=(events.plan.total - peak) / peak if peak else None,
                     )
                 if cfg.train.evaluate_every and progress.step % cfg.train.evaluate_every == 0:
                     row.update(self.evaluate())
@@ -302,17 +357,16 @@ class Trainer:
                 for callback in self.callbacks:
                     callback(row.copy())
                 profile.step()
-                interrupted = bool(
-                    mesh.world.all_reduce(
-                        torch.tensor(
-                            int(
-                                stop.is_set()
-                                or (mesh.rank == 0 and (Path(cfg.run.output) / ".stop").is_file())
-                            ),
-                            device=mesh.device,
-                        )
-                    ).item()
+                stop_requested = stop.is_set() or (
+                    mesh.rank == 0 and (Path(cfg.run.output) / ".stop").is_file()
                 )
+                # Publish a completed snapshot promptly without blocking on unfinished I/O.
+                # Piggyback readiness on the existing distributed termination vote.
+                flags = torch.tensor([int(stop_requested), int(store.writing)], device=mesh.device)
+                requests, writers = mesh.world.all_reduce(flags).tolist()
+                interrupted = bool(requests)
+                if not writers:
+                    store.finish()
                 early = bool(cfg.train.patience and progress.stale >= cfg.train.patience)
                 interval = cfg.run.checkpoint_every
                 if interrupted or (
@@ -348,7 +402,7 @@ def train(cfg: Config, callbacks: tuple[Callback, ...] = ()) -> Progress:
         torch.use_deterministic_algorithms(True)
     try:
         with Mesh.start(cfg.parallel, cfg.train.device) as mesh, stop_signals() as stop:
-            cfg = replace(cfg, parallel=mesh.config)
+            cfg = restart_config(replace(cfg, parallel=mesh.config), mesh)
             if mesh.rank == 0:
                 print(
                     f"TitanTrain  parameters={cfg.model.parameters():,}  "
@@ -356,24 +410,32 @@ def train(cfg: Config, callbacks: tuple[Callback, ...] = ()) -> Progress:
                     f"estimated_peak_bytes={estimate(cfg).total}",
                     flush=True,
                 )
-            events = Events(cfg, mesh)
+            events = None
             trainer = None
             try:
                 with Checkpoints(
                     Path(cfg.run.output) / "checkpoints", mesh, cfg.run.keep, cfg.run.s3
                 ) as store:
-                    trainer = Trainer(cfg, mesh, callbacks=callbacks)
+                    trainer = Trainer(cfg, mesh, callbacks=callbacks, store=store)
+                    events = Events(cfg, mesh)
                     return trainer.fit(store, events, stop)
             except (torch.OutOfMemoryError, MemoryError):
-                events.status("out_of_memory")
-                oom_report(mesh.device, Path(cfg.run.output))
+                try:
+                    suggestion = record_oom(cfg, mesh.rank)
+                    if events is not None:
+                        events.status("out_of_memory", retry_micro_batch=suggestion)
+                    oom_report(mesh.device, Path(cfg.run.output))
+                except Exception:
+                    logger.exception("could not persist allocation failure diagnostics")
                 raise
             except BaseException as exc:
-                events.status("failed", error=type(exc).__name__)
+                if events is not None:
+                    events.status("failed", error=type(exc).__name__)
                 raise
             finally:
                 if trainer:
                     trainer.close()
-                events.close()
+                if events is not None:
+                    events.close()
     finally:
         torch.use_deterministic_algorithms(previous)

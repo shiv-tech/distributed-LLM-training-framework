@@ -176,9 +176,11 @@ class DataConfig:
     pad_id: int = 0
     streaming: bool = False
     deduplicate: bool = False
+    fingerprint: str = "sampled"
 
     def __post_init__(self) -> None:
         positive(prefetch=self.prefetch, synthetic_samples=self.synthetic_samples)
+        one_of("fingerprint", self.fingerprint, "sampled full none")
         if self.workers < 0 or self.pad_id < 0:
             raise ValueError("workers and pad_id must be non-negative")
 
@@ -258,12 +260,14 @@ class RunConfig:
     checkpoint_every: int = 0
     keep: int = 3
     resume: bool = False
+    oom_backoff: bool = False
     asynchronous: bool = True
     s3: str = ""
     profile_steps: int = 0
     tensorboard: bool = False
     mlflow: bool = False
     prometheus_port: int = 0
+    prometheus_host: str = "127.0.0.1"
     otlp: str = ""
 
     def __post_init__(self) -> None:
@@ -278,6 +282,8 @@ class RunConfig:
             raise ValueError(
                 "set a run output directory and use s3://bucket/prefix for object storage"
             )
+        if not self.prometheus_host:
+            raise ValueError("set a Prometheus listen address")
 
 
 @dataclass(frozen=True)
@@ -309,6 +315,10 @@ class Config:
             raise ValueError("pad_id outside vocabulary")
         if t.mode == "sft" and not self.data.path:
             raise ValueError("SFT requires prompt/response data")
+        if t.mode == "sft" and any(
+            path.endswith(".bin") for path in (self.data.path, self.data.validation)
+        ):
+            raise ValueError("SFT requires prompt and response fields, not a flat token file")
         if self.data.streaming and (not self.data.path or self.data.workers or self.data.shuffle):
             raise ValueError("streaming requires a path, shuffle=false and workers=0")
         if p.elastic and not t.global_batch:

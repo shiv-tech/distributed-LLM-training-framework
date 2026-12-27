@@ -8,6 +8,8 @@ from titantrain.config import ModelConfig, ParallelConfig
 from titantrain.model import Transformer
 from titantrain.parallel.comm import hierarchical_all_reduce, ring_all_reduce, tree_all_reduce
 from titantrain.parallel.tensor import (
+    ParallelCrossEntropy,
+    VocabParallelEmbedding,
     full_weights,
     gather,
     load_full_weights,
@@ -21,6 +23,17 @@ pytestmark = pytest.mark.distributed
 
 def _check_tp(mesh):
     g = mesh.tp
+    lookup = VocabParallelEmbedding(48, 8, g)
+    criterion = ParallelCrossEntropy(g, ignore_index=-23)
+    for bad in (-1, 48):
+        with pytest.raises(IndexError, match="global vocabulary"):
+            lookup(torch.tensor([bad]))
+        with pytest.raises(IndexError, match="global vocabulary"):
+            criterion(torch.ones(1, 24), torch.tensor([bad]))
+    ignored = torch.randn(3, 24, requires_grad=True)
+    loss = criterion(ignored, torch.full((3,), -23))
+    loss.sum().backward()
+    assert not loss.any() and not ignored.grad.any()
     for sequence, kv in [(False, 4), (True, 2), (True, 1), (False, 1)]:
         cfg = ModelConfig(
             48,
@@ -62,6 +75,8 @@ def _check_tp(mesh):
 
 
 def _check_comm(mesh):
+    with pytest.raises(ValueError, match="workers disagree"):
+        mesh.agree("test configuration", {"different": mesh.rank})
     g = mesh.world
     n, i = g.size, g.index
     x = torch.arange(7, dtype=torch.float32) + i

@@ -1,3 +1,4 @@
+import json
 import os
 import random
 from dataclasses import replace
@@ -8,8 +9,36 @@ import torch
 from distributed_utils import launch
 
 from titantrain.checkpoint import CheckpointError, Checkpoints, random_state, restore_random
+from titantrain.cli import main
 from titantrain.config import ParallelConfig
 from titantrain.parallel.topology import Mesh
+
+
+def test_read_only_verification(tmp_path, monkeypatch, capsys):
+    with Checkpoints(tmp_path, Mesh(), keep=3) as store:
+        assert not store.verify()["valid"]
+        first = store.save(1, {"t": torch.arange(8)}, False)
+        last = store.save(2, {"t": torch.arange(16)}, False)
+    monkeypatch.setattr(torch, "load", lambda *_a, **_k: pytest.fail("decoded a checkpoint"))
+    main(["verify", str(tmp_path)])
+    latest = json.loads(capsys.readouterr().out)
+    assert latest["valid"] and latest["newest_valid"] == last
+    assert len(latest["generations"]) == 1
+    shard = tmp_path / last / "rank-000000.pt"
+    original = shard.read_bytes()
+    shard.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+    with pytest.raises(SystemExit) as failed:
+        main(["verify", str(tmp_path), "--all"])
+    assert failed.value.code == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["newest_valid"] == first
+    assert result["generations"][0]["failures"][0]["rank"] == 0
+    manifest = tmp_path / last / "manifest.json"
+    data = json.loads(manifest.read_bytes())
+    data["shards"][0]["sha256"] = "bad"
+    manifest.write_text(json.dumps(data))
+    with Checkpoints(tmp_path, Mesh()) as store:
+        assert "invalid shard metadata" in store.verify()["generations"][0]["error"]
 
 
 def test_async_isolation_retention_and_recovery(tmp_path):
@@ -70,6 +99,8 @@ def test_rng(tmp_path):
 def _save_workers(mesh):
     directory = os.environ["TT_TEST_TMP"]
     with Checkpoints(directory, mesh) as store:
+        with pytest.raises(CheckpointError, match="different checkpoint steps"):
+            store.save(mesh.rank, {"invalid": True})
         state = {
             "model": {
                 "a": torch.tensor([1.0, 2.0, 3.0])
@@ -109,6 +140,20 @@ def test_s3_mirror(tmp_path, monkeypatch):
         boto3.client("s3").create_bucket(Bucket="titan-test")
         uri = "s3://titan-test/test"
         with Checkpoints(tmp_path / "a", Mesh(), s3=uri) as store:
-            store.save(3, {"t": torch.arange(3)})
+            store.save(3, {"t": torch.arange(3)}, asynchronous=False)
+
+            def fail(*_args):
+                raise OSError("lost connection before commit")
+
+            monkeypatch.setattr(store.mirror, "commit", fail)
+            with pytest.raises(CheckpointError, match="publication failed"):
+                store.save(4, {"t": torch.arange(4)}, asynchronous=False)
+            assert len(list((tmp_path / "a").glob("*/manifest.json"))) == 1
+            torch.testing.assert_close(store.restore()["t"], torch.arange(3))
         with Checkpoints(tmp_path / "b", Mesh(), s3=uri) as mirror:
             torch.testing.assert_close(mirror.restore()["t"], torch.arange(3))
+            assert mirror.verify()["valid"]
+            # A warm local cache must not disguise remote corruption in the audit.
+            key = mirror.mirror.key(mirror.last_tag, "rank-000000.pt")
+            boto3.client("s3").put_object(Bucket="titan-test", Key=key, Body=b"bad")
+            assert not mirror.verify()["valid"]

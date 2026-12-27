@@ -1,0 +1,4 @@
+At dawn the green boat sails east. At dusk the green boat returns.
+At dawn the yellow boat sails south. At dusk the yellow boat returns.
+At dawn the blue boat sails north. At dusk the blue boat returns.
+At dawn the gold boat sails west. At dusk the gold boat returns.

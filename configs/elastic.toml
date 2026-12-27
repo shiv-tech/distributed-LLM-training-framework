@@ -14,3 +14,4 @@ warmup = 2
 output = "runs/elastic"
 checkpoint_every = 4
 resume = true
+oom_backoff = true

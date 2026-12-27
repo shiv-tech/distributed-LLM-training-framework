@@ -31,6 +31,8 @@ def test_tail_and_guards(tmp_path):
     events = tmp_path / "metrics.jsonl"
     events.write_text('{"step":1}\n{"step":2}\n{"ste', encoding="utf-8")
     assert tail(events, 1) == [{"step": 2}]
+    events.write_text('{"step":1}\n{"step":2}\n{"step":3}\n{"step":2,"restart_count":1}\n')
+    assert tail(events, 8) == [{"step": 1}, {"step": 2, "restart_count": 1}]
     for path in ("../elsewhere", "/root", "a/b", "..", "\\escape", ""):
         with pytest.raises(ValueError):
             safe_path(tmp_path, path)

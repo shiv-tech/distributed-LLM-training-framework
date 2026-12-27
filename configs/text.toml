@@ -1,0 +1,29 @@
+# Offline byte-level language modelling on a small, deliberately regular corpus.
+[model]
+vocab_size = 258
+context = 64
+dim = 64
+layers = 2
+heads = 4
+kv_heads = 2
+hidden = 176
+
+[data]
+path = "examples/corpus/train.txt"
+validation = "examples/corpus/valid.txt"
+
+[train]
+device = "cpu"
+steps = 250
+micro_batch = 4
+global_batch = 8
+lr = 0.004
+min_lr = 0.0002
+warmup = 5
+evaluate_every = 10
+deterministic = true
+
+[run]
+output = "runs/text"
+checkpoint_every = 25
+keep = 2

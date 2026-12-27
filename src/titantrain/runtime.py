@@ -6,12 +6,13 @@ import math
 import os
 import pickle
 import platform
+import re
 import shutil
 import subprocess
 import weakref
 from collections import defaultdict
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -264,14 +265,65 @@ class Hardware:
     rdma_devices: list[str] | None
     interfaces: dict[str, str] | None
     tools: dict[str, bool]
+    gpu_links: dict[str, str] | None
+    rdma_ports: dict[str, dict[str, str]] | None
+    nvswitch_devices: list[str] | None
+    pci_inventory: str | None
+    nccl: str | None
 
     def to_dict(self):
         return asdict(self)
 
 
-def hardware() -> Hardware:
+def gpu_links(table: str | None) -> dict[str, str] | None:
+    """Parse reported GPU pairs in nvidia-smi topo -m without inferring fabric details."""
+    if not table:
+        return None
+    columns: list[str] = []
+    links = {}
+    table = re.sub(r"\x1b\[[0-9;]*m", "", table)
+    for line in table.splitlines():
+        parts = line.split()
+        if not parts or not re.fullmatch(r"GPU\d+", parts[0]):
+            continue
+        if not columns:
+            columns = [s for s in parts if re.fullmatch(r"GPU\d+", s)]
+            continue
+        if parts[0] not in columns:
+            continue
+        for target, link in zip(columns, parts[1:], strict=False):
+            if columns.index(target) > columns.index(parts[0]) and re.fullmatch(
+                r"NV\d+|PIX|PXB|PHB|NODE|SYS|SOC", link
+            ):
+                links[f"{parts[0]}-{target}"] = link
+    return links or None
+
+
+def rdma_ports(root: Path) -> dict[str, dict[str, str]] | None:
+    """Read kernel-reported port state and link layer, including RoCE-capable interfaces."""
+    ports = {}
+    for port in root.glob("*/ports/*"):
+        entry = {}
+        for key in ("state", "rate", "link_layer"):
+            try:
+                entry[key] = (port / key).read_text().strip()
+            except OSError:
+                continue
+        if entry:
+            ports[f"{port.parent.parent.name}/{port.name}"] = entry
+    return ports or None
+
+
+def hardware(active: torch.device | None = None) -> Hardware:
+    """Inventory all devices for doctor, or only the worker's CUDA context during training."""
     gpus = []
-    for i in range(torch.cuda.device_count()):
+    if active is None:
+        indices = list(range(torch.cuda.device_count()))
+    elif active.type == "cuda":
+        indices = [active.index if active.index is not None else torch.cuda.current_device()]
+    else:
+        indices = []
+    for i in indices:
         prop = torch.cuda.get_device_properties(i)
         gpus.append(
             {
@@ -281,6 +333,7 @@ def hardware() -> Hardware:
                 "free": torch.cuda.mem_get_info(i)[0],
                 "capability": [prop.major, prop.minor],
                 "multiprocessors": prop.multi_processor_count,
+                "uuid": str(prop.uuid) if hasattr(prop, "uuid") else None,
             }
         )
     rdma = Path("/sys/class/infiniband")
@@ -295,6 +348,11 @@ def hardware() -> Hardware:
                 )
             except OSError:
                 continue
+    topo = _command(["nvidia-smi", "topo", "-m"])
+    nccl = None
+    if indices and torch.distributed.is_nccl_available():
+        with suppress(AttributeError, RuntimeError):
+            nccl = str(torch.cuda.nccl.version())
     return Hardware(
         platform.node(),
         platform.platform(),
@@ -302,11 +360,22 @@ def hardware() -> Hardware:
         str(torch.__version__),
         torch.version.cuda,
         gpus,
-        _command(["nvidia-smi", "topo", "-m"]),
+        topo,
         sorted(p.name for p in rdma.iterdir()) if rdma.exists() else None,
         interfaces or None,
         {
             tool: shutil.which(tool) is not None
             for tool in ("nvcc", "nsys", "ncu", "dcgmi", "nvidia-smi", "mpirun", "ibstat")
         },
+        gpu_links(topo),
+        rdma_ports(rdma),
+        sorted(p.name for p in Path("/dev").glob("nvidia-nvswitch[0-9]*")) or None,
+        _command(
+            [
+                "nvidia-smi",
+                "--query-gpu=index,uuid,driver_version,pci.bus_id,pcie.link.gen.current,pcie.link.width.current",
+                "--format=csv",
+            ]
+        ),
+        nccl,
     )

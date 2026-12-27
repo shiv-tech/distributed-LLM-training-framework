@@ -17,7 +17,7 @@ import torch
 from .. import __version__
 from ..config import Config
 from ..parallel.topology import Mesh
-from ..planning import estimate
+from ..planning import estimate_stages
 from ..runtime import hardware
 from .files import atomic_json as atomic_json
 
@@ -82,6 +82,7 @@ class Events:
 
     def __init__(self, cfg: Config, mesh: Mesh):
         self.mesh = mesh
+        self.restart_count = int(os.getenv("TORCHELASTIC_RESTART_COUNT", "0"))
         self.root = Path(cfg.run.output)
         self.root.mkdir(parents=True, exist_ok=True)
         self.gpu = GPUCounters(mesh.device)
@@ -93,16 +94,24 @@ class Events:
         self.provider: Any = None
         self.tracer: Any = None
         self.path = self.root / ("metrics.jsonl" if mesh.rank == 0 else f"rank-{mesh.rank}.jsonl")
-        self.plan = estimate(cfg)
+        # A crash may leave a partial JSON line. Keep it separate from the next complete event.
+        if self.path.exists() and self.path.stat().st_size:
+            with self.path.open("r+b") as stream:
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) != b"\n":
+                    stream.write(b"\n")
+        plans = estimate_stages(cfg)
+        self.plan = plans[mesh.pp.index]
         metadata = {
-            "hardware": hardware().to_dict(),
+            "hardware": hardware(mesh.device).to_dict(),
+            "device": str(mesh.device),
             "coordinate": asdict(mesh.coord),
             "rank": mesh.rank,
             "local_rank": mesh.local_rank,
             "version": __version__,
             "revision": revision(),
             "created": time.time(),
-            "restart_count": int(os.getenv("TORCHELASTIC_RESTART_COUNT", "0")),
+            "restart_count": self.restart_count,
         }
         atomic_json(self.root / f"environment-{mesh.rank}.json", metadata)
         if mesh.rank:
@@ -110,7 +119,11 @@ class Events:
         atomic_json(self.root / "config.json", cfg.to_dict())
         atomic_json(
             self.root / "plan.json",
-            {"parameters": cfg.model.parameters(), "memory": self.plan.report()},
+            {
+                "parameters": cfg.model.parameters(),
+                "memory": max(plans, key=lambda p: p.total).report(),
+                "stages": [p.report() for p in plans],
+            },
         )
         if cfg.run.tensorboard:
             from torch.utils.tensorboard import SummaryWriter
@@ -132,7 +145,9 @@ class Events:
             from prometheus_client import CollectorRegistry, start_http_server
 
             self.registry = CollectorRegistry()
-            self.prometheus = start_http_server(cfg.run.prometheus_port, registry=self.registry)
+            self.prometheus = start_http_server(
+                cfg.run.prometheus_port, addr=cfg.run.prometheus_host, registry=self.registry
+            )
         if cfg.run.otlp:
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
             from opentelemetry.sdk.trace import TracerProvider
@@ -149,7 +164,13 @@ class Events:
             atomic_json(self.root / "status.json", {"state": state, "time": time.time(), **attrs})
 
     def emit(self, record: dict[str, Any]) -> None:
-        data = {**record, **self.gpu.sample(), "time": time.time(), "rank": self.mesh.rank}
+        data = {
+            **record,
+            **self.gpu.sample(),
+            "time": time.time(),
+            "rank": self.mesh.rank,
+            "restart_count": self.restart_count,
+        }
         for key, value in data.items():
             if isinstance(value, float) and not math.isfinite(value):
                 data[key] = None

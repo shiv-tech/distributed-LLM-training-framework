@@ -70,11 +70,11 @@ def _counts(cfg: Config, rank: int) -> tuple[int, int, int]:
     return total, layers, largest
 
 
-def estimate(cfg: Config, micro_batch: int | None = None) -> Estimate:
-    """Estimate a busy step on the largest physical stage. Sizes include FP32 AMP masters."""
+def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estimate, ...]:
+    """Estimate each physical stage in pipeline order, including FP32 AMP masters."""
     m, p, t = cfg.model, cfg.parallel, cfg.train
     local = math.ceil(cfg.batch_size / p.dp)
-    mb = min(local, micro_batch or t.micro_batch)
+    mb = min(local, t.micro_batch if micro_batch is None else micro_batch)
     if mb <= 0:
         raise ValueError("positive microbatch required")
     batches = math.ceil(local / mb)
@@ -133,7 +133,12 @@ def estimate(cfg: Config, micro_batch: int | None = None) -> Estimate:
                 dp_bytes + tp_bytes + pp_bytes,
             )
         )
-    return max(estimates, key=lambda e: e.total)
+    return tuple(estimates)
+
+
+def estimate(cfg: Config, micro_batch: int | None = None) -> Estimate:
+    """Select the stage with the largest estimated peak for capacity planning."""
+    return max(estimate_stages(cfg, micro_batch), key=lambda e: e.total)
 
 
 def max_microbatch(cfg: Config, available: int, safety: float = 0.8) -> int:

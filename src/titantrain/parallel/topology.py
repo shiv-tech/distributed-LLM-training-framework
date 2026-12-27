@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 
 import torch
@@ -70,6 +72,13 @@ class Mesh:
         elif dist.get_backend() != backend:
             raise ValueError(f"expected {backend} process group")
         mesh.world = Group(tuple(range(world)), rank, dist.group.WORLD, config.validate_collectives)
+        try:
+            topology = asdict(config)
+            topology["nvme_dir"] = bool(config.nvme_dir)
+            mesh.agree("parallel configuration", topology)
+        except Exception:
+            mesh.close()
+            raise
         # Every rank visits every group in identical order, including non-members.
         for axis in "dtp":
             for ranks in lines(config, axis):
@@ -94,6 +103,18 @@ class Mesh:
             if backend == "nccl":
                 mesh.prime_channels()
         return mesh
+
+    def agree(self, label: str, value: dict) -> None:
+        """Fail on inconsistent worker settings before scheduling shape-dependent work."""
+        if self.world.size == 1:
+            return
+        digest = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).digest()
+        local = torch.tensor(list(digest), dtype=torch.uint8, device=self.device)
+        observed = [torch.empty_like(local) for _ in self.world.ranks]
+        # Use a fixed-size primitive even when the collective validation flags differ.
+        dist.all_gather(observed, local, group=self.world.handle)
+        if not all(torch.equal(local, candidate) for candidate in observed):
+            raise ValueError(f"workers disagree on {label}")
 
     def prime_channels(self) -> None:
         """Materialize lazy P2P connections once, with identical ordering on shared peers."""

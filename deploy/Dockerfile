@@ -19,6 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
       -DCMAKE_BUILD_TYPE=Release -Dpybind11_DIR="$(python -m pybind11 --cmakedir)" && \
     cmake --build build --parallel 2 && cmake --install build --prefix "$(python -c 'import site;print(site.getsitepackages()[0])')"
 COPY configs configs
+COPY examples/corpus examples/corpus
 COPY scripts scripts
 RUN useradd --uid 10001 --create-home trainer && mkdir runs && chown trainer runs
 USER trainer
@@ -41,6 +42,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu && \
     pip install . prometheus-client
 COPY configs configs
+COPY examples/corpus examples/corpus
 RUN useradd --uid 10001 --create-home trainer && mkdir runs && chown trainer runs
 USER trainer
 CMD ["titantrain","train","-c","configs/debug.toml"]

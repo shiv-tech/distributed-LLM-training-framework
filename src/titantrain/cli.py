@@ -67,6 +67,12 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--tokenizer", default="byte")
         else:
             p.add_argument("--size", type=int, default=512)
+    p = commands.add_parser(
+        "verify", help="check checkpoint sizes and SHA-256 without loading tensors"
+    )
+    p.add_argument("directory", type=Path)
+    p.add_argument("--s3", default="")
+    p.add_argument("--all", action="store_true", help="check older retained generations too")
     p = commands.add_parser("export", help="consolidate the latest intact checkpoint on CPU")
     p.add_argument("directory", type=Path)
     p.add_argument("output", type=Path)
@@ -233,8 +239,24 @@ def execute(args: argparse.Namespace) -> None:
         ids = tokenizer.encode(args.prompt)
         if not ids or max(ids) >= model.cfg.vocab_size:
             raise ValueError("provide a nonempty prompt and compatible tokenizer")
-        tokens = model.generate(torch.tensor([ids]), args.tokens, args.temperature, args.top_k)
+        tokens = model.generate(
+            torch.tensor([ids]),
+            args.tokens,
+            args.temperature,
+            args.top_k,
+            eos_id=tokenizer.eos_id,
+            vocab_limit=min(tokenizer.vocab_size, model.cfg.vocab_size),
+        )
         print(tokenizer.decode(tokens[0].tolist()))
+    elif cmd == "verify":
+        from .checkpoint import Checkpoints
+        from .parallel.topology import Mesh
+
+        with Checkpoints(args.directory, Mesh(), s3=args.s3) as store:
+            result = store.verify(all_generations=args.all)
+        _print(result)
+        if not result["valid"]:
+            raise SystemExit(1)
     elif cmd == "export":
         from .export import export
 

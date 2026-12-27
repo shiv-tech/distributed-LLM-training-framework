@@ -1,0 +1,24 @@
+At dawn the red boat sails east. At dusk the red boat returns.
+At dawn the blue boat sails west. At dusk the blue boat returns.
+At dawn the green boat sails north. At dusk the green boat returns.
+At dawn the white boat sails south. At dusk the white boat returns.
+At noon the red boat rests. At night the red boat floats.
+At noon the blue boat rests. At night the blue boat floats.
+At noon the green boat rests. At night the green boat floats.
+At noon the white boat rests. At night the white boat floats.
+At dawn the silver boat sails north. At dusk the silver boat returns.
+At dawn the gold boat sails south. At dusk the gold boat returns.
+At dawn the black boat sails east. At dusk the black boat returns.
+At dawn the yellow boat sails west. At dusk the yellow boat returns.
+At noon the silver boat rests. At night the silver boat floats.
+At noon the gold boat rests. At night the gold boat floats.
+At noon the black boat rests. At night the black boat floats.
+At noon the yellow boat rests. At night the yellow boat floats.
+At dawn the red boat sails west. At dusk the red boat returns.
+At dawn the blue boat sails east. At dusk the blue boat returns.
+At dawn the green boat sails south. At dusk the green boat returns.
+At dawn the white boat sails north. At dusk the white boat returns.
+At dawn the silver boat sails west. At dusk the silver boat returns.
+At dawn the gold boat sails east. At dusk the gold boat returns.
+At dawn the black boat sails south. At dusk the black boat returns.
+At dawn the yellow boat sails north. At dusk the yellow boat returns.

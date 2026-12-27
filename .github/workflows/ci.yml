@@ -45,6 +45,12 @@ jobs:
         run: pytest -q -m 'not distributed and not cuda'
       - name: Multi-process equivalence and failures
         run: pytest -q -m distributed
+      - name: Recover from an abrupt worker exit
+        if: matrix.python == '3.12'
+        run: TITANTRAIN_TEST_RESTART=1 pytest -q tests/test_elastic.py -k supervisor
+      - name: Verify two independent rendezvous agents
+        if: matrix.python == '3.12'
+        run: TITANTRAIN_TEST_AGENTS=1 pytest -q tests/test_agents.py
       - name: Verify torchrun launch and consolidation
         run: |
           bash scripts/launch.sh configs/gloo.toml

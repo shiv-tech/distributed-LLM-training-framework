@@ -310,15 +310,29 @@ class Transformer(DecoderStage):
 
     @torch.no_grad()
     def generate(
-        self, tokens: Tensor, count: int, temperature: float = 0.0, top_k: int = 0
+        self,
+        tokens: Tensor,
+        count: int,
+        temperature: float = 0.0,
+        top_k: int = 0,
+        *,
+        eos_id: int | None = None,
+        vocab_limit: int | None = None,
     ) -> Tensor:
         if count < 0 or temperature < 0 or top_k < 0 or self.sequence:
             raise ValueError("generation needs nonnegative settings and sequence parallelism off")
+        limit = self.cfg.vocab_size if vocab_limit is None else vocab_limit
+        if not 0 < limit <= self.cfg.vocab_size or (eos_id is not None and not 0 <= eos_id < limit):
+            raise ValueError("invalid generation vocabulary or EOS token")
+        if tokens.ndim != 2 or not tokens.numel():
+            raise ValueError("generation requires nonempty [batch, sequence] token ids")
+        finished = torch.zeros_like(tokens[:, :1], dtype=torch.bool)
         was_training = self.training
         self.eval()
         try:
             for _ in range(count):
                 logits = gather(self(tokens[:, -self.cfg.context :])[:, -1].float(), self.group)
+                logits = logits[:, :limit]
                 if temperature:
                     logits = logits / temperature
                     if top_k:
@@ -328,7 +342,12 @@ class Transformer(DecoderStage):
                     self.group.broadcast(nxt)
                 else:
                     nxt = logits.argmax(-1, keepdim=True)
+                if eos_id is not None:
+                    nxt.masked_fill_(finished, eos_id)
+                    finished |= nxt == eos_id
                 tokens = torch.cat((tokens, nxt), 1)
+                if eos_id is not None and finished.all():
+                    break
             return tokens
         finally:
             self.train(was_training)

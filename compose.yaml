@@ -2,7 +2,7 @@ name: titantrain
 services:
   trainer:
     build: {context: ., dockerfile: deploy/Dockerfile, target: cpu}
-    command: [titantrain, train, -c, configs/debug.toml, --set, train.steps=120, --set, run.prometheus_port=9108]
+    command: [titantrain, train, -c, configs/debug.toml, --set, train.steps=120, --set, run.prometheus_port=9108, --set, run.prometheus_host=0.0.0.0]
     volumes: [runs:/opt/titantrain/runs]
     shm_size: 512mb
   console:

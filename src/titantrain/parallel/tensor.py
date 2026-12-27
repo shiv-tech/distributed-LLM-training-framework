@@ -184,6 +184,19 @@ class RowParallelLinear(nn.Linear):
         return out if self.bias is None else out + self.bias.to(out.dtype)
 
 
+def _validate_ids(ids: Tensor, vocab: int, ignore: int | None = None) -> None:
+    """Validate global IDs before masking non-owned entries on each tensor rank."""
+    valid = (ids >= 0) & (ids < vocab)
+    if ignore is not None:
+        valid.logical_or_(ids == ignore)
+    message = f"token index outside global vocabulary [0, {vocab})"
+    if ids.is_cuda:
+        # No host synchronization in the GPU training path.
+        torch._assert_async(valid.all(), message)
+    elif not valid.all():
+        raise IndexError(message)
+
+
 class VocabParallelEmbedding(nn.Embedding):
     def __init__(self, vocab: int, dim: int, group: Group):
         if vocab % group.size:
@@ -196,6 +209,7 @@ class VocabParallelEmbedding(nn.Embedding):
     def forward(self, tokens: Tensor) -> Tensor:
         if self.group.size == 1:
             return F.embedding(tokens, self.weight)
+        _validate_ids(tokens, self.num_embeddings * self.group.size)
         ids = tokens - self.start
         remote = (ids < 0) | (ids >= self.num_embeddings)
         out = F.embedding(ids.masked_fill(remote, 0), self.weight)
@@ -240,8 +254,12 @@ class ParallelCrossEntropy(nn.Module):
         self.ignore_index = ignore_index
 
     def forward(self, logits: Tensor, labels: Tensor) -> Tensor:
-        if logits.shape[:-1] != labels.shape or labels.dtype != torch.long:
+        if logits.ndim < 2 or logits.shape[:-1] != labels.shape or labels.dtype != torch.long:
             raise ValueError("expected long labels matching all non-vocabulary dimensions")
+        if logits.size(-1) == 0 or not logits.is_floating_point() or logits.device != labels.device:
+            raise ValueError(
+                "expected floating logits with a nonempty vocabulary on labels' device"
+            )
         if self.group.size == 1:
             return F.cross_entropy(
                 logits.flatten(0, -2).float(),
@@ -249,4 +267,5 @@ class ParallelCrossEntropy(nn.Module):
                 reduction="none",
                 ignore_index=self.ignore_index,
             ).view_as(labels)
+        _validate_ids(labels, logits.size(-1) * self.group.size, self.ignore_index)
         return _ShardedCE.apply(logits, labels, self.group, self.ignore_index)

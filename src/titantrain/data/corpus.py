@@ -26,25 +26,33 @@ SOURCES = {
 }
 
 
+def input_files(path: Path) -> Iterator[Path]:
+    if path.is_dir():
+        formats = {".txt", ".json", ".jsonl", ".parquet", ".arrow", ".ipc"}
+        for item in sorted(path.iterdir()):
+            if item.is_file() and item.suffix.lower() in formats:
+                yield item
+    else:
+        yield path
+
+
 def records(path: str, text_key: str = "text") -> Iterator[dict[str, Any]]:
     if path.startswith("hf:"):
         from datasets import load_dataset
 
         name, _, split = path[3:].partition(":")
+        name, _, revision = name.partition("@")
+        if name not in SOURCES:
+            raise ValueError(f"unknown dataset {name!r}, expected one of {sorted(SOURCES)}")
         repo, subset = SOURCES[name]
-        yield from load_dataset(repo, subset, streaming=True, split=split or "train")
+        yield from load_dataset(
+            repo, subset, streaming=True, split=split or "train", revision=revision or None
+        )
         return
     file = Path(path)
     if file.is_dir():
-        for item in sorted(file.iterdir()):
-            if item.is_file() and item.suffix.lower() in {
-                ".txt",
-                ".json",
-                ".jsonl",
-                ".parquet",
-                ".arrow",
-            }:
-                yield from records(str(item), text_key)
+        for item in input_files(file):
+            yield from records(str(item), text_key)
         return
     ext = file.suffix.lower()
     if ext == ".txt":

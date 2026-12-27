@@ -8,6 +8,7 @@ import logging
 import os
 import random
 import re
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -105,9 +106,11 @@ def _digest(path: Path) -> str:
 
 def _durable(path: Path, writer: Callable) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.part")
+    # Multiple hosts can share a PID and concurrently download the same source shard.
+    fd, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".part", dir=path.parent)
+    tmp = Path(name)
     try:
-        with tmp.open("wb") as f:
+        with os.fdopen(fd, "wb") as f:
             writer(f)
             f.flush()
             os.fsync(f.fileno())
@@ -154,10 +157,39 @@ class S3Mirror:
     def upload(self, tag: str, path: Path) -> None:
         self.client.upload_file(str(path), self.bucket, self.key(tag, path.name))
 
+    def commit(self, tag: str, raw: bytes) -> None:
+        self.client.put_object(
+            Bucket=self.bucket,
+            Key=self.key(tag, "manifest.json"),
+            Body=raw,
+            ContentType="application/json",
+        )
+
+    def manifest(self, tag: str) -> bytes:
+        response = self.client.get_object(Bucket=self.bucket, Key=self.key(tag, "manifest.json"))
+        try:
+            return response["Body"].read()
+        finally:
+            response["Body"].close()
+
     def download(self, tag: str, path: Path) -> None:
         _durable(
             path, lambda f: self.client.download_fileobj(self.bucket, self.key(tag, path.name), f)
         )
+
+    def valid(self, tag: str, name: str, entry: dict) -> bool:
+        """Check the remote bytes directly without trusting a local cache or object ETag."""
+        response = self.client.get_object(Bucket=self.bucket, Key=self.key(tag, name))
+        body = response["Body"]
+        try:
+            if response["ContentLength"] != entry["size"]:
+                return False
+            digest = hashlib.sha256()
+            for chunk in body.iter_chunks(chunk_size=1024 * 1024):
+                digest.update(chunk)
+            return digest.hexdigest() == entry["sha256"]
+        finally:
+            body.close()
 
     def manifests(self) -> Iterator[str]:
         pager = self.client.get_paginator("list_objects_v2")
@@ -204,6 +236,11 @@ class Checkpoints:
         self.pending: tuple[str, Future] | None = None
         self.last_tag: str | None = None
 
+    @property
+    def writing(self) -> bool:
+        """Local I/O status, used by the trainer's collective step-boundary vote."""
+        return self.pending is not None and not self.pending[1].done()
+
     def _write(self, tag: str, data: dict) -> tuple[int, str]:
         path = self.root / tag / _filename(self.mesh.rank)
         _durable(path, lambda f: torch.save(data, f))
@@ -221,7 +258,9 @@ class Checkpoints:
         if step < 0:
             raise ValueError("negative step")
         stamp = torch.tensor([step, time.time_ns()], device=self.mesh.device, dtype=torch.long)
-        step, stamp_id = self.mesh.world.broadcast(stamp).tolist()
+        agreed, stamp_id = self.mesh.world.broadcast(stamp).tolist()
+        if not self._agree(agreed == step):
+            raise CheckpointError("ranks requested different checkpoint steps")
         tag = f"step-{step:012d}-{stamp_id}"
         # Never let background writes race a subsequent optimizer update or RNG change.
         payload = _freeze(state)
@@ -262,9 +301,16 @@ class Checkpoints:
                     not (path.parent / _filename(i)).is_file() for i in range(len(rows))
                 ):
                     raise CheckpointError("checkpoints require shared storage or an S3 mirror")
-                _retry(lambda: _durable(path, lambda f: f.write(raw)))
                 if self.mirror:
-                    _retry(lambda mirror=self.mirror: mirror.upload(tag, path))
+                    # S3 is authoritative in mirror mode. Never expose an uncommitted
+                    # remote generation through a local manifest.
+                    _retry(lambda mirror=self.mirror: mirror.commit(tag, raw))
+                try:
+                    _retry(lambda: _durable(path, lambda f: f.write(raw)))
+                except OSError:
+                    if not self.mirror:
+                        raise
+                    logger.exception("remote manifest committed, local cache unavailable")
             except Exception:
                 logger.exception("could not publish generation %s", tag)
                 published = False
@@ -278,33 +324,88 @@ class Checkpoints:
                 logger.exception("retention failed. Committed generation is intact")
 
     def _tags(self) -> list[str]:
+        if self.mirror:
+            return sorted(_retry(lambda mirror=self.mirror: list(mirror.manifests())), reverse=True)
         tags = {
             p.parent.name
             for p in self.root.glob("step-*/manifest.json")
             if TAG.fullmatch(p.parent.name) and not p.parent.is_symlink()
         }
-        if self.mirror:
-            tags.update(_retry(lambda mirror=self.mirror: list(mirror.manifests())))
         return sorted(tags, reverse=True)
 
     def _manifest(self, tag: str) -> dict:
+        if not TAG.fullmatch(tag):
+            raise ValueError("invalid checkpoint tag")
         path = self.root / tag / "manifest.json"
-        if not path.exists() and self.mirror:
-            _retry(lambda mirror=self.mirror: mirror.download(tag, path))
-        raw = json.loads(path.read_bytes())
+        payload = (
+            _retry(lambda mirror=self.mirror: mirror.manifest(tag))
+            if self.mirror
+            else path.read_bytes()
+        )
+        raw = json.loads(payload)
         if raw["version"] != VERSION or raw["tag"] != tag:
             raise ValueError("invalid manifest version or generation")
         old = ParallelConfig(**raw["parallel"])
-        if len(raw["shards"]) != old.world_size:
+        if not isinstance(raw["shards"], list) or len(raw["shards"]) != old.world_size:
             raise ValueError("manifest references incomplete world")
+        for entry in raw["shards"]:
+            if (
+                not isinstance(entry, dict)
+                or type(entry.get("size")) is not int
+                or entry["size"] <= 0
+                or not isinstance(entry.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
+            ):
+                raise ValueError("invalid shard metadata")
         return raw
+
+    def verify(self, *, all_generations: bool = False) -> dict[str, Any]:
+        """Read only bytes and JSON, checking committed generations newest first."""
+        records: list[dict[str, Any]] = []
+        tags = self._tags()
+        mirror = self.mirror
+        for tag in tags if all_generations else tags[:1]:
+            report: dict[str, Any] = {"tag": tag, "valid": False}
+            records.append(report)
+            try:
+                manifest = self._manifest(tag)
+            except Exception as exc:
+                report["error"] = f"{type(exc).__name__}: {exc}"
+                continue
+            bad = []
+            for rank, entry in enumerate(manifest["shards"]):
+                name = _filename(rank)
+                try:
+                    if mirror:
+                        good = _retry(lambda t=tag, n=name, e=entry: mirror.valid(t, n, e))
+                    else:
+                        good = self._valid(self.root / tag / name, entry)
+                except Exception as exc:
+                    bad.append({"rank": rank, "error": type(exc).__name__})
+                    continue
+                if not good:
+                    bad.append({"rank": rank, "error": "missing or checksum mismatch"})
+            report.update(
+                valid=not bad,
+                shards=len(manifest["shards"]),
+                bytes=sum(s["size"] for s in manifest["shards"]),
+                failures=bad,
+            )
+        return {
+            "valid": bool(records) and all(r["valid"] for r in records),
+            "newest_valid": next((r["tag"] for r in records if r["valid"]), None),
+            "generations": records,
+        }
 
     def _prune(self) -> None:
         retained = 0
-        for tag in self._tags():
+        tags = self._tags()
+        if len(tags) <= self.keep:
+            return
+        for tag in tags:
             try:
                 m = self._manifest(tag)
-            except (KeyError, ValueError, OSError):
+            except (KeyError, ValueError, TypeError, OSError):
                 continue
             directory = self.root / tag
             if directory.is_symlink():
@@ -328,7 +429,8 @@ class Checkpoints:
     @staticmethod
     def _valid(path: Path, entry: dict) -> bool:
         return (
-            path.is_file()
+            not path.is_symlink()
+            and path.is_file()
             and path.stat().st_size == entry["size"]
             and _digest(path) == entry["sha256"]
         )
@@ -342,7 +444,10 @@ class Checkpoints:
                 _retry(lambda mirror=self.mirror: mirror.download(tag, path))
             if not self.mirror or not self._valid(path, info):
                 raise CheckpointError(f"missing or corrupt {tag}/{path.name}")
-        return torch.load(path, map_location="cpu", weights_only=True)
+        data = torch.load(path, map_location="cpu", weights_only=True)
+        if not isinstance(data, dict) or data.get("version", VERSION) != VERSION:
+            raise CheckpointError(f"invalid shard format {tag}/{path.name}")
+        return data
 
     def _collective_tags(self) -> list[str]:
         mesh = self.mesh

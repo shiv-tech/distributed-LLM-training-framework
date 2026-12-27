@@ -74,6 +74,7 @@ class BytePair:
         )
 
     def save(self, path: str | Path) -> None:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(
             json.dumps({"format": "titan-bpe-1", "merges": self.merges}), encoding="utf-8"
         )

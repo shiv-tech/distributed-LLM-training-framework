@@ -6,6 +6,9 @@
 !src/**
 !configs/
 !configs/**
+!examples/
+!examples/corpus/
+!examples/corpus/**
 !CMakeLists.txt
 !native/
 !native/**

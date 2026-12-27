@@ -116,3 +116,15 @@ def test_selective_recompute():
         grads.append(torch.cat([p.grad.flatten() for p in model.parameters()]))
     for grad in grads[1:]:
         torch.testing.assert_close(grads[0], grad)
+
+
+def test_generation_stop_and_vocabulary():
+    model = Transformer(ModelConfig(32, 4, 8, 1, 2, 1, 16))
+    ids = torch.tensor([[1, 2], [3, 4]])
+    actual = model.generate(ids, 10, eos_id=0, vocab_limit=1)
+    assert actual.shape == (2, 3) and (actual[:, -1] == 0).all()
+    assert model.training
+    with pytest.raises(ValueError):
+        model.generate(ids, 3, vocab_limit=33)
+    with pytest.raises(ValueError):
+        model.generate(ids[:, :0], 3)
