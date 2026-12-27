@@ -61,6 +61,31 @@ titantrain bench training -c configs/gpu.toml --warmup 4 --repeats 10 --out runs
 titantrain bench precision -c configs/debug.toml --set train.device=cuda --repeats 6 --out runs/gpu-precision.json
 ```
 
+#### CUDA Graph training
+
+The [paired runs and six timing windows](results/graph-training.json) used the same GTX 1650, [1M configuration](../configs/gpu.toml), synthetic inputs, FP16, seed 42 and Triton 3.7.1. Both training runs completed six updates and verified both checkpoint generations. The last pair had zero absolute difference across 39 stored weight tensors and 76 AdamW moment tensors. The stored weight count includes both names of the tied embedding. Validation loss matched at steps 3 and 6. Separate [device tests](../tests/test_training_graph.py) checked changing masks and loss scales, dropout, short microbatches, restart and overflow.
+
+For timing, each window started from initialization with four warmup steps and ten measured updates covering 2,560 valid targets. The execution order was eager, replay, replay, eager, eager, replay in one process. Rates include data preparation and exclude warmup, evaluation and publication. All measured loss values matched and no updates were skipped.
+
+| Execution | Minimum tokens/s | Median tokens/s | Maximum tokens/s | Peak allocated MiB | Peak reserved MiB | Estimate error |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Eager | 1418.1 | 1505.6 | 1984.9 | 42.83 | 64.00 | +2.3% |
+| CUDA Graph | 3215.9 | 4731.9 | 4960.2 | 48.84 | 94.00 | -10.3% |
+
+The planner estimated 43.83 MiB for both paths. The estimate does not model the graph's private allocator pool or the exact lifetime of warmup allocations. Replay keeps input, target and gradient storage live. It used 6.01 MiB more peak allocated memory in this example. Host load varied, and these windows are short. Repeat the [training benchmark](kernels.md#training-graphs) on the intended model and hardware before selecting a mode.
+
+Reproduce the checkpoint comparison in fresh directories.
+
+```bash
+for mode in false true; do
+  titantrain train -c configs/gpu.toml --set train.cuda_graph=$mode \
+    --set train.steps=6 --set train.evaluate_every=3 --set run.checkpoint_every=3 \
+    --set run.output=runs/replay-$mode
+  titantrain verify runs/replay-$mode/checkpoints --all
+done
+titantrain compare runs/replay-false/checkpoints runs/replay-true/checkpoints
+```
+
 #### CUDA C++ decoder training
 
 The [native run](results/native-training.json) used [native.toml](../configs/native.toml), a 9,988,800-parameter decoder, FP32 and 512-token sequences. Each optimizer step accumulated two single-sequence microbatches. It completed four updates with 4,096 valid targets and no skipped updates. The learning rate decayed to zero at the last step. Both generations passed integrity verification. A consolidated model loaded on CPU and produced five new token IDs. This short synthetic test checks the training and export path. It provides no evidence of natural language quality.

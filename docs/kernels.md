@@ -171,6 +171,7 @@ Set `train.cuda_graph=true` to replay a full training microbatch on one CUDA dev
 titantrain train -c configs/gpu.toml --set train.cuda_graph=true --set run.output=runs/replay
 titantrain bench training -c configs/gpu.toml --warmup 4 --repeats 10 --out runs/eager.json
 titantrain bench training -c configs/gpu.toml --set train.cuda_graph=true --warmup 4 --repeats 10 --out runs/replay.json
+python scripts/compare_runs.py runs/eager.json runs/replay.json
 ```
 
 [TrainingGraph](../src/titantrain/cuda_graph.py) warms the decoder on a side stream and restores the random generators after capture. It records the forward pass, token loss sum and scaled backward pass. It reuses the same gradient storage across microbatches. Each update clears the buffers and copies in the new loss multiplier, including both token normalization and the current scale. The caller retains control of overflow checks, clipping, optimizer updates, validation and publication. Restoring a checkpoint builds a new graph on the first complete microbatch.

@@ -34,7 +34,6 @@ jobs:
           titantrain verify runs/native/checkpoints --all
           titantrain export runs/native/checkpoints runs/native/weights.pt
           bash scripts/benchmark.sh
-          titantrain bench training -c configs/gpu.toml --out runs/benchmarks/triton-training.json
           titantrain bench kernels --backend cublaslt --out runs/benchmarks/cublaslt.json
       - name: Prepare portable measurements
         run: |
@@ -45,6 +44,8 @@ jobs:
               python scripts/share_measurements.py "$report" "runs/reports/$(basename "$report")"
             fi
           done
+          python scripts/compare_runs.py runs/reports/triton-training.json runs/reports/triton-graph-training.json \
+            > runs/reports/graph-comparison.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: measurements

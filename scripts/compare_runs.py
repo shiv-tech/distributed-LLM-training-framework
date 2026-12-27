@@ -51,6 +51,7 @@ def compare(reports: list[dict]) -> dict:
                 "pp": report["pp"],
                 "zero": report["zero"],
                 "micro_batch": report["micro_batch"],
+                **({"execution": report["execution"]} if "execution" in report else {}),
                 "tokens_per_second": rate,
                 "throughput_ratio": ratio,
                 "relative_efficiency": ratio * first["world_size"] / report["world_size"],

@@ -202,6 +202,43 @@ def test_recorded_device_pairs(backend, count):
                 assert 0 <= row["max_abs_error"] < 2e-4
 
 
+def test_training_graph_comparison():
+    from statistics import median
+
+    data = json.loads((REPORTS / "graph-training.json").read_bytes())
+    parity = data["checkpoint_parity"]
+    assert parity["matched"] and parity["updates"] == parity["step"] == 6
+    assert parity["tokens"] == 1536 and parity["parameters"] == preset("1m").parameters()
+    assert parity["weights"]["tensors"] == 39 and parity["moments"]["tensors"] == 76
+    assert parity["weights"]["max_abs_error"] == parity["moments"]["max_abs_error"] == 0
+    validation = data["validation"]
+    a, b = (validation[mode]["samples"] for mode in ("eager", "graph"))
+    assert [r["step"] for r in a] == [r["step"] for r in b] == [3, 6]
+    assert [r["validation_loss"] for r in a] == [r["validation_loss"] for r in b]
+    reports = data["trials"]
+    compare = runpy.run_path(str(ROOT / "scripts/compare_runs.py"))["compare"]
+    samples = compare(reports)["samples"]
+    assert all(s["max_loss_difference"] == 0 for s in samples)
+    assert len(reports) == 6
+    doc = (ROOT / "docs/validation.md").read_text(encoding="utf-8")
+    for mode, name, count in (("eager", "Eager", 0), ("cuda_graph", "CUDA Graph", 10)):
+        group = [r for r in reports if r["execution"] == mode]
+        assert len(group) == 3
+        for report in group:
+            assert (report["warmup"], report["repeats"], report["valid_tokens"]) == (4, 10, 2560)
+            assert (report["graph_replays"], report["eager_microbatches"]) == (count, 10 - count)
+            assert report["precision"] == "fp16" and report["world_size"] == 1
+        speeds = [r["tokens_per_second"] for r in group]
+        allocated = max(r["ranks"][0]["peak_allocated"] for r in group)
+        reserved = max(r["ranks"][0]["peak_reserved"] for r in group)
+        err = (group[0]["ranks"][0]["estimated_peak"] - allocated) / allocated
+        row = (
+            f"| {name} | {min(speeds):.1f} | {median(speeds):.1f} | {max(speeds):.1f} | "
+            f"{allocated / 2**20:.2f} | {reserved / 2**20:.2f} | {err:+.1%} |"
+        )
+        assert row in doc
+
+
 def test_native_training_and_measurements():
     from titantrain.config import Config
     from titantrain.kernels.native import SUPPORTED

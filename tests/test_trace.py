@@ -34,6 +34,7 @@ def test_trace_unions_and_overlap(tmp_path):
         complete("kernel", 1, 2, device=1),
         complete("cuda_runtime", 1, 9),
         complete("user_annotation", 1, 8, name="titantrain.backward"),
+        complete("user_annotation", 15, 2, name="titantrain.cuda_graph"),
         complete("user_annotation", 0, 9, name="titantrain.private"),
         {"ph": "M", "name": "process_name", "args": {"name": "private"}},
     ]
@@ -41,6 +42,7 @@ def test_trace_unions_and_overlap(tmp_path):
     assert report["type"] == "profile" and "private" not in json.dumps(report)
     assert report["cpu_ops"] == {"events": 3, "sum_us": 20, "active_us": 16, "span_us": 20}
     assert report["regions"]["backward"]["active_us"] == 8
+    assert report["regions"]["cuda_graph"]["active_us"] == 2
     first, second = report["devices"]
     assert first["device"] == 0 and second["device"] == 1
     assert first["activity"] == {"events": 5, "sum_us": 24, "active_us": 13, "span_us": 15}

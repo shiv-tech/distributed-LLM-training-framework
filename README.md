@@ -17,6 +17,7 @@ TitanTrain is an MIT-licensed training framework for studying, testing and opera
 | [Distributed updates](docs/validation.md#eight-worker-checkpoint-comparison) | An eight-worker Gloo run used DP 2 × TP 2 × PP 2 with sequence parallelism and ZeRO stage 2. All 156 stored weight tensors and 312 AdamW moment tensors matched a single-worker reference within tolerance |
 | [Recovery](docs/recovery.md) | A replacement worker restored training after an abrupt exit. A separate torchrun job grew from one worker to two and returned to one with the same global batch. CUDA allocation recovery also passed |
 | [CUDA training](docs/validation.md#gpu-training-and-numerical-precision) | A GTX 1650 completed 20 FP16 updates of the 1M decoder with Triton and four FP32 updates of the 10M decoder with CUDA C++ kernels. Both runs passed checkpoint verification |
+| [CUDA Graph training](docs/validation.md#cuda-graph-training) | Eager and replayed runs on the 1M model produced identical weights and AdamW moments after six updates. The report compares throughput and memory across three trials per mode |
 | [GPU kernels](docs/validation.md#operator-measurements-on-the-gtx-1650) | All 25 Triton operators and ten native CUDA operators have measured forward and backward comparisons. The reports include cases where PyTorch was faster |
 
 All hardware measurements here came from one machine. Multi-GPU NCCL, physical multi-node scaling, native BF16 on GPU and FP8 execution still need validation on the intended hardware.

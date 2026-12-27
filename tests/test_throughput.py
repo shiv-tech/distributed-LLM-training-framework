@@ -103,6 +103,8 @@ def test_training_cli_and_measurement_rules(tmp_path):
         compare([report, {**report, "type": "simulated"}])
     publish = runpy.run_path("scripts/share_measurements.py")["summarize"]
     shared = publish(tmp_path / "bench.json")
+    assert shared["execution"] == "eager"
+    assert shared["graph_replays"] == 0 and shared["eager_microbatches"] == 4
     assert shared["ranks"] == report["ranks"]
     assert shared["samples"] == report["samples"]
     assert "revision" not in shared
@@ -129,6 +131,7 @@ def test_measured_distributed_training(tmp_path, monkeypatch):
     assert two["wall_seconds"] == max(r["wall_seconds"] for r in two["ranks"])
     comparison = runpy.run_path("scripts/compare_runs.py")["compare"]([one, two])
     a, b = comparison["samples"]
+    assert a["execution"] == b["execution"] == "eager"
     assert a["throughput_ratio"] == 1.0
     assert b["throughput_ratio"] == pytest.approx(
         two["tokens_per_second"] / one["tokens_per_second"]
