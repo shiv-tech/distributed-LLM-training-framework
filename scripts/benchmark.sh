@@ -12,6 +12,7 @@ if python -c 'import torch; raise SystemExit(not torch.cuda.is_available())'; th
   python -m titantrain bench kernels --backend triton --ops add,rms_norm,gelu --graph --out "$root/replay.json"
   if python -c 'import _titantrain_cuda' 2>/dev/null; then
     python -m titantrain bench kernels --backend native --out "$root/native.json"
+    python -m titantrain bench kernels --backend native --backward --out "$root/native-backward.json"
   fi
 fi
 if [[ -n "${NPROC_PER_NODE:-}" ]]; then

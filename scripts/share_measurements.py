@@ -162,7 +162,7 @@ def main():
     result = summarize(args.source)
     args.destination.parent.mkdir(parents=True, exist_ok=True)
     args.destination.write_text(
-        json.dumps(result, allow_nan=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(result, allow_nan=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
 
 

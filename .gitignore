@@ -24,6 +24,9 @@ playwright-report/
 *.nsys-rep
 *.ncu-rep
 *.trace.json
+*.nsys-rep.*
+*.qdstrm
+*.ncu-rep.*
 .terraform/
 *.tfstate*
 .DS_Store
