@@ -17,6 +17,7 @@ from .comm import Group
 from .placement import Coordinate as Coordinate
 from .placement import coordinates as coordinates
 from .placement import lines as lines
+from .watchdog import bootstrap_deadline
 
 
 def select_device(requested: str, local_rank: int = 0) -> torch.device:
@@ -51,6 +52,13 @@ class Mesh:
         cls, config: ParallelConfig, device: str = "auto", init_method: str = "env://"
     ) -> Mesh:
         existing = dist.is_initialized()
+        with bootstrap_deadline(config.timeout_s, owns_world=not existing):
+            return cls._initialize(config, device, init_method, existing)
+
+    @classmethod
+    def _initialize(
+        cls, config: ParallelConfig, device: str, init_method: str, existing: bool
+    ) -> Mesh:
         world = dist.get_world_size() if existing else int(os.getenv("WORLD_SIZE", "1"))
         rank = dist.get_rank() if existing else int(os.getenv("RANK", "0"))
         local = int(os.getenv("LOCAL_RANK", "0"))
@@ -76,33 +84,37 @@ class Mesh:
             topology = asdict(config)
             topology["nvme_dir"] = bool(config.nvme_dir)
             mesh.agree("parallel configuration", topology)
+            mesh._create_groups(backend)
         except Exception:
             mesh.close()
             raise
+        return mesh
+
+    def _create_groups(self, backend: str) -> None:
+        config = self.config
         # Every rank visits every group in identical order, including non-members.
         for axis in "dtp":
             for ranks in lines(config, axis):
-                line = mesh._group(ranks)
+                line = self._group(ranks)
                 if line:
-                    setattr(mesh, f"{axis}p", line)
+                    setattr(self, f"{axis}p", line)
         if config.pp > 1:
             for ranks in lines(config, "p"):
-                ends = mesh._group((ranks[0], ranks[-1]))
+                ends = self._group((ranks[0], ranks[-1]))
                 if ends:
-                    mesh.endpoints = ends
+                    self.endpoints = ends
                 # Distinct channels avoid tag dependence and send/receive cycles under NCCL.
                 for edge in range(config.pp * config.chunks - 1):
                     pair = tuple(sorted((ranks[edge % config.pp], ranks[(edge + 1) % config.pp])))
                     for backward in (False, True):
-                        channel = mesh._group(pair)
+                        channel = self._group(pair)
                         if channel:
-                            mesh.channels[edge, backward] = channel
+                            self.channels[edge, backward] = channel
             # A first NCCL send may rendezvous synchronously with its peer while
             # creating the P2P communicator. Initialize every pair in group-creation
             # order, before ranks can diverge into different pipeline schedules.
             if backend == "nccl":
-                mesh.prime_channels()
-        return mesh
+                self.prime_channels()
 
     def agree(self, label: str, value: dict) -> None:
         """Fail on inconsistent worker settings before scheduling shape-dependent work."""

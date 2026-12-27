@@ -197,6 +197,7 @@ class JobManager:
                 if not k.startswith("TITANTRAIN_ADMIN_")
                 and k not in {"TITANTRAIN_DSN", "TITANTRAIN_READ_TOKEN"}
             }
+            env.setdefault("TORCH_DISABLE_SHARE_RDZV_TCP_STORE", "1")
             atomic_json(directory / "status.json", {"state": "queued", "time": time.time()})
             try:
                 with (directory / "launcher.log").open("ab") as stdout:

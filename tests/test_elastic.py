@@ -95,6 +95,7 @@ def test_supervisor_after_worker_exit(tmp_path):
         ],
         env={
             **os.environ,
+            "TORCH_DISABLE_SHARE_RDZV_TCP_STORE": "1",
             "PYTHONPATH": os.pathsep.join(
                 [str(Path("src").resolve()), os.getenv("PYTHONPATH", "")]
             ),

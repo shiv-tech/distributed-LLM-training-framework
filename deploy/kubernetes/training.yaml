@@ -62,6 +62,7 @@ spec:
           env:
             - { name: OMP_NUM_THREADS, value: "1" }
             - { name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1" }
+            - { name: TORCH_DISABLE_SHARE_RDZV_TCP_STORE, value: "1" }
           ports:
             - { name: rendezvous, containerPort: 29400 }
           resources:
