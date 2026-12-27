@@ -1,0 +1,73 @@
+{
+  "version": "0.1.0",
+  "revision": "86df00a0d024670f07398872eac28bd3973cc3b7",
+  "source_sha256": "89e55c48da7e3037649407b71d2908fe865931ef22253845d8aa8ba1fadbd650",
+  "scope": "Measured CPU process memory. One simulated DP coordinate, no collectives.",
+  "python": "3.12.16",
+  "platform": "linux",
+  "machine": "x86_64",
+  "model": "50m",
+  "parameters": 49262400,
+  "dp": 4,
+  "owner": 2,
+  "seed": 42,
+  "repeats": 3,
+  "samples": [
+    {
+      "method": "eager",
+      "torch": "2.9.1+cpu",
+      "seconds": 0.935316810002405,
+      "peak_before_bytes": 221749248,
+      "peak_rss_bytes": 471060480,
+      "owned_parameter_bytes": 49262400,
+      "owned_sha256": "00b15f5f7977bef6988e4ae0bec0fce0067690257efc0e283494aed2d9d4f4f6"
+    },
+    {
+      "method": "deferred",
+      "torch": "2.9.1+cpu",
+      "seconds": 6.722541719002038,
+      "peak_before_bytes": 222404608,
+      "peak_rss_bytes": 346652672,
+      "owned_parameter_bytes": 49262400,
+      "owned_sha256": "00b15f5f7977bef6988e4ae0bec0fce0067690257efc0e283494aed2d9d4f4f6"
+    },
+    {
+      "method": "deferred",
+      "torch": "2.9.1+cpu",
+      "seconds": 5.353990507999697,
+      "peak_before_bytes": 222646272,
+      "peak_rss_bytes": 347426816,
+      "owned_parameter_bytes": 49262400,
+      "owned_sha256": "00b15f5f7977bef6988e4ae0bec0fce0067690257efc0e283494aed2d9d4f4f6"
+    },
+    {
+      "method": "eager",
+      "torch": "2.9.1+cpu",
+      "seconds": 0.983327214999008,
+      "peak_before_bytes": 221765632,
+      "peak_rss_bytes": 470773760,
+      "owned_parameter_bytes": 49262400,
+      "owned_sha256": "00b15f5f7977bef6988e4ae0bec0fce0067690257efc0e283494aed2d9d4f4f6"
+    },
+    {
+      "method": "eager",
+      "torch": "2.9.1+cpu",
+      "seconds": 6.15621236899824,
+      "peak_before_bytes": 222380032,
+      "peak_rss_bytes": 471867392,
+      "owned_parameter_bytes": 49262400,
+      "owned_sha256": "00b15f5f7977bef6988e4ae0bec0fce0067690257efc0e283494aed2d9d4f4f6"
+    },
+    {
+      "method": "deferred",
+      "torch": "2.9.1+cpu",
+      "seconds": 5.456418822002888,
+      "peak_before_bytes": 221442048,
+      "peak_rss_bytes": 347762688,
+      "owned_parameter_bytes": 49262400,
+      "owned_sha256": "00b15f5f7977bef6988e4ae0bec0fce0067690257efc0e283494aed2d9d4f4f6"
+    }
+  ],
+  "eager_median_peak_rss_bytes": 471060480,
+  "deferred_median_peak_rss_bytes": 347426816
+}

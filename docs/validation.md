@@ -128,6 +128,21 @@ To reproduce, build `cuda_tests` with the [native build instructions](kernels.md
 
 Nsight Compute 2026.3.1 connected to the RMSNorm device test, which passed. Counter collection returned `ERR_NVGPUCTRPERM` on this machine. No achieved occupancy, bandwidth or instruction-throughput measurements are available from that attempt. No host clock or access settings were changed.
 
+### Host memory during stage-3 initialization
+
+The [initialization record](results/initialization.json) compares two ways of constructing one CPU owner's slices of the 49,262,400-parameter preset. The local experiment selected owner 2 of a simulated four-way data partition. It allocated real tensors and used the process resident memory high-water mark reported by Linux. No process group, network traffic or training was timed. Each method ran three times in fresh Python processes, alternating the order between pairs.
+
+| Construction method | Median process peak, MiB | Median construction time, s |
+| --- | ---: | ---: |
+| Build the full stage, then partition | 449.238 | 0.98 |
+| Resolve one parameter at a time | 331.332 | 5.46 |
+
+All six runs produced the same digest for 49,262,400 bytes of FP32 owner parameters. The process peaks include Python, PyTorch and temporary allocations. Deferred initialization reduced peak resident memory on this host and had a higher median construction time. Startup times varied on the shared machine. These results do not estimate GPU allocation or distributed speedup.
+
+```bash
+python scripts/profile_init.py --preset 50m --dp 4 --owner 2 --repeats 3 --out runs/init.json
+```
+
 ### Small language model
 
 On the original [training](../examples/corpus/train.txt) and [validation](../examples/corpus/valid.txt) sentences, [text.toml](../configs/text.toml) processed 97,893 valid next-token targets over 250 updates. Mean validation loss was 3.0853 at the first evaluation, step 10, and 0.1712 at step 250. The [validation records](results/text.json) include all 25 evaluations. This intentionally repetitive corpus exercises the data path, optimization and generation. It is unsuitable for judging general language quality.
@@ -213,7 +228,7 @@ For a release, use `python -m build` from a clean Git checkout. Run `python scri
 
 | Contract | Tests |
 | --- | --- |
-| Configuration, model layout, attention variants, generation and recomputation | [model](../tests/test_model.py), [runtime and planner](../tests/test_runtime.py) |
+| Configuration, initialization, model layout, attention variants, generation and recomputation | [model](../tests/test_model.py), [stage construction](../tests/test_initialization.py), [runtime and planner](../tests/test_runtime.py) |
 | Topology, communication and autograd-aware tensor sharding | [collectives](../tests/test_collectives.py), [trainer parity](../tests/test_trainer.py) |
 | Microbatch schedules, live activations and pipeline gradients | [pipeline](../tests/test_pipeline.py) |
 | Gradient reduction, state sharding, clipping, loss scaling and storage | [optimizer](../tests/test_optimizer.py), [offload](../tests/test_offload.py) |

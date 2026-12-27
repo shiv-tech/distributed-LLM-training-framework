@@ -1,6 +1,9 @@
 """Stage-3 initialization must allocate owned values without a dense model per worker."""
 
+import json
 import os
+import runpy
+import sys
 import weakref
 from dataclasses import replace
 from pathlib import Path
@@ -154,3 +157,32 @@ def test_reject_incompatible_restart_before_materialization(tmp_path, monkeypatc
     monkeypatch.setattr("titantrain.trainer.initialize_stages", lambda *_a, **_kw: pytest.fail())
     with pytest.raises(ValueError, match="incompatible restart"):
         train(restart)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process memory accounting")
+def test_local_rss_benchmark():
+    tools = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/profile_init.py"))
+    cfg = Config(
+        model=ModelConfig(33, 7, 12, 2, 3, 1, 31),
+        parallel=ParallelConfig(dp=3, zero=3),
+    )
+    rows = [tools["sample"](cfg, 1, name) for name in ("eager", "deferred")]
+    assert all(r["peak_rss_bytes"] >= r["peak_before_bytes"] > 0 for r in rows)
+    assert rows[0]["owned_sha256"] == rows[1]["owned_sha256"]
+    assert tools["compare"](rows)["deferred_median_peak_rss_bytes"] == rows[1]["peak_rss_bytes"]
+    with pytest.raises(ValueError, match="disagree"):
+        tools["compare"]([rows[0], dict(rows[1], owned_sha256="different")])
+    with pytest.raises(ValueError, match="paired"):
+        tools["compare"](rows[:1])
+
+
+def test_published_memory_samples():
+    root = Path(__file__).resolve().parents[1]
+    record = json.loads((root / "docs/results/initialization.json").read_bytes())
+    rows = record["samples"]
+    assert len(rows) == 2 * record["repeats"]
+    matches = runpy.run_path(str(root / "scripts/profile_init.py"))["compare"](rows)
+    assert all(record[k] == v for k, v in matches.items())
+    doc = (root / "docs/validation.md").read_text(encoding="utf-8")
+    for peak in matches.values():
+        assert f"{peak / 2**20:.3f}" in doc
