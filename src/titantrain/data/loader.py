@@ -136,11 +136,12 @@ def sample_order(
 class BatchSampler:
     def __init__(self, cfg: Config, size: int, cursor: int, rank: int, validation: bool = False):
         self.cfg, self.size, self.cursor, self.rank = cfg, size, cursor, rank
+        self.validation = validation
         self.shuffle = cfg.data.shuffle and not validation
 
     def __iter__(self):
         pos = self.cursor
-        while True:
+        while not self.validation or pos < self.size:
             ids, n = sample_order(
                 self.size,
                 pos,
@@ -165,7 +166,10 @@ class BatchSource:
     """Prefetch may advance the producer. Only the caller commits Batch.consumed after a step."""
 
     def __init__(self, cfg: Config, mesh: Mesh, cursor: int = 0, validation: bool = False):
+        if cursor < 0:
+            raise ValueError("sample cursor cannot be negative")
         self.cfg, self.mesh, self.cursor = cfg, mesh, cursor
+        self.validation = validation
         self.path = cfg.data.validation if validation else cfg.data.path
         self.stream = bool(cfg.data.streaming and self.path)
         self._iterator: Iterator[Sample]
@@ -183,6 +187,10 @@ class BatchSource:
                     dataset,
                     batch_sampler=sampler,
                     num_workers=workers,
+                    # Avoid forking a process after CUDA or a communicator has been initialized.
+                    multiprocessing_context="spawn"
+                    if workers and (mesh.device.type == "cuda" or mesh.world.size > 1)
+                    else None,
                     pin_memory=mesh.device.type == "cuda",
                     generator=generator,
                     prefetch_factor=cfg.data.prefetch if workers else None,
@@ -205,33 +213,39 @@ class BatchSource:
                 count -= 1
 
     def _stream_batch(self) -> tuple[Tensor, Tensor, list[int], int]:
-        rows = list(itertools.islice(self._iterator, self.cfg.batch_size))
-        if not rows:
-            self._iterator = read_examples(self.cfg, self.path)
-            rows = list(itertools.islice(self._iterator, self.cfg.batch_size))
-        if not rows:
-            raise ValueError("empty stream")
         dp = self.mesh.dp
-        local = rows[dp.index :: dp.size]
-        ids = list(range(self.cursor + dp.index, self.cursor + len(rows), dp.size))
-        if len(local) < math.ceil(len(rows) / dp.size):
-            local.append(
-                (
-                    torch.full_like(rows[0][0], self.cfg.data.pad_id),
-                    torch.full_like(rows[0][1], -100),
-                )
-            )
+        local: list[Sample] = []
+        count = 0
+        for attempt in range(2):
+            for row in itertools.islice(self._iterator, self.cfg.batch_size):
+                if count % dp.size == dp.index:
+                    local.append(row)
+                count += 1
+            if count:
+                break
+            if self.validation and self.cursor:
+                raise StopIteration
+            if attempt or self.validation:
+                raise ValueError("empty stream")
+            self._iterator = read_examples(self.cfg, self.path)
+        ids = list(range(self.cursor + dp.index, self.cursor + count, dp.size))
+        if len(local) < math.ceil(count / dp.size):
+            pad = torch.full((self.cfg.model.context,), self.cfg.data.pad_id, dtype=torch.long)
+            local.append((pad, torch.full_like(pad, -100)))
             ids.append(-1)
         return (
             torch.stack([x for x, _ in local]),
             torch.stack([y for _, y in local]),
             ids,
-            len(rows),
+            count,
         )
 
     def next(self) -> Batch:
+        """Training wraps at epoch boundaries. Validation stops after visiting each row once."""
         if self.stream:
             x, y, ids, n = self._stream_batch()
+            if self.mesh.device.type == "cuda":
+                x, y = x.pin_memory(), y.pin_memory()
         else:
             x, y, indices = next(self.loader)
             ids = indices.tolist()

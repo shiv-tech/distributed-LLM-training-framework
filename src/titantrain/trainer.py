@@ -317,7 +317,10 @@ class Trainer:
         count = 0
         try:
             for _ in range(self.cfg.train.eval_batches):
-                batch = source.next()
+                try:
+                    batch = source.next()
+                except StopIteration:
+                    break
                 count += self._count(batch)
                 total += self.pipeline.run(batch.microbatches, train=False, context=self._context)
                 if not source.stream and source.cursor >= source.size:

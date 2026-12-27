@@ -4,12 +4,14 @@ from dataclasses import replace
 import pytest
 import torch
 
-from titantrain.config import Config, DataConfig, ModelConfig, TrainConfig
+from titantrain.config import Config, DataConfig, ModelConfig, ParallelConfig, TrainConfig
 from titantrain.data.corpus import documents, instructions, pack, texts, tokenize_file
 from titantrain.data.identity import input_identity
 from titantrain.data.loader import BatchSource, BinaryDataset, read_examples, sample_order
 from titantrain.data.tokenizer import BytePair, load_tokenizer
+from titantrain.parallel.comm import Group
 from titantrain.parallel.topology import Mesh
+from titantrain.trainer import Trainer
 
 
 def test_byte_pairs(tmp_path):
@@ -130,6 +132,48 @@ def test_resume_data(tmp_path, stream, workers):
         actual = restored.next()
         assert expected.ids == actual.ids and expected.consumed == actual.consumed
         torch.testing.assert_close(expected.microbatches, actual.microbatches)
+
+
+@pytest.mark.parametrize("rows", [1, 5, 6])
+def test_validation_pass_and_uneven_streaming_ranks(tmp_path, rows):
+    path = tmp_path / "split.txt"
+    # The byte tokenizer appends one EOS. Exactly 'rows' next-token sequences.
+    path.write_text("x" * (rows * 4))
+    indexed = Config(
+        model=ModelConfig(258, 4, 8, 1, 2, 1, 16),
+        data=DataConfig(path=str(path), validation=str(path), shuffle=False),
+        parallel=ParallelConfig(dp=4),
+        train=TrainConfig(micro_batch=1, global_batch=3, eval_batches=10),
+    )
+    stream = replace(indexed, data=replace(indexed.data, streaming=True))
+    visited = []
+    for rank in range(4):
+        mesh = Mesh(indexed.parallel, dp=Group(tuple(range(4)), rank))
+        first = BatchSource(indexed, mesh, validation=True)
+        second = BatchSource(stream, mesh, validation=True)
+        while first.cursor < rows:
+            a, b = first.next(), second.next()
+            assert (a.ids, a.consumed) == (b.ids, b.consumed)
+            torch.testing.assert_close(a.microbatches, b.microbatches)
+            visited.extend(i for i in b.ids if i >= 0)
+        assert first.cursor == second.cursor == rows
+        for source in (first, second):
+            with pytest.raises(StopIteration):
+                source.next()
+    assert sorted(visited) == list(range(rows))
+    single = replace(stream, parallel=ParallelConfig())
+    trainer = Trainer(single, Mesh())
+    try:
+        streamed = BatchSource(single, Mesh(), validation=True)
+        actual = trainer.evaluate(streamed)
+        expected = trainer.evaluate(
+            BatchSource(replace(single, data=indexed.data), Mesh(), validation=True)
+        )
+        assert actual == expected and streamed.cursor == rows
+    finally:
+        trainer.close()
+    with pytest.raises(ValueError, match="cursor"):
+        BatchSource(single, Mesh(), cursor=-1)
 
 
 def test_arrow_parquet(tmp_path):
