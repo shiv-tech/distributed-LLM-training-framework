@@ -93,6 +93,7 @@ def _ranks(cfg: Config, mesh: Mesh, rows: list[dict], elapsed: float) -> list[di
                 "pp_wait_fraction": wait / total if total else 0.0,
                 "pp_stream_wait_fraction": device_wait / device_total if device_total else None,
                 "estimated_peak": estimate,
+                "blas_workspace": plans[coord.p].blas_workspace,
                 "peak_allocated": int(peak) or None,
                 "peak_reserved": int(reserved) or None,
                 "memory_error_bytes": estimate - int(peak) if peak else None,

@@ -271,9 +271,12 @@ class RunConfig:
     prometheus_port: int = 0
     prometheus_host: str = "127.0.0.1"
     otlp: str = ""
+    blas_workspace_kib: int = -1
 
     def __post_init__(self) -> None:
         positive(keep=self.keep)
+        if self.blas_workspace_kib < -1:
+            raise ValueError("blas_workspace_kib must be -1 (automatic) or nonnegative")
         if (
             self.checkpoint_every < 0
             or self.profile_steps < 0

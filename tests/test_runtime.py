@@ -39,6 +39,30 @@ def test_hardware_scope_and_fabric_parsing(tmp_path, monkeypatch):
     assert hardware(torch.device("cpu")).gpus == []
 
 
+def test_training_workspace_budget(monkeypatch):
+    monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG", raising=False)
+    gpu = Config.load("configs/gpu.toml")
+    base = estimate(gpu)
+    assert base.blas_workspace == 2 * 8320 * 1024
+    assert base.report()["estimated_peak"] == base.total
+    assert estimate(Config.load(overrides=("train.device=cpu",))).blas_workspace == 0
+    deterministic = Config.load(overrides=("train.deterministic=true",))
+    assert estimate(deterministic).blas_workspace == 2 * 32768 * 1024
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":16:8:128:1")
+    assert estimate(gpu).blas_workspace == 2 * 256 * 1024
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", "invalid")
+    assert estimate(gpu).total == base.total
+    manual = Config.load("configs/gpu.toml", ("run.blas_workspace_kib=77",))
+    assert estimate(manual).total == base.total - base.blas_workspace + 77 * 1024
+    with pytest.raises(ValueError, match="blas_workspace"):
+        Config.load(overrides=("run.blas_workspace_kib=-2",))
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":0:0")
+    assert estimate(gpu).total == base.total - base.blas_workspace
+    assert max_microbatch(gpu, base.total - 1, safety=1) == 2
+    monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG")
+    assert max_microbatch(gpu, base.total - 1, safety=1) == 1
+
+
 def test_workspace():
     x = torch.ones(2, 12)
     spec = TensorSpec.of(x)

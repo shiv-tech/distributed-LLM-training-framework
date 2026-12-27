@@ -1,0 +1,148 @@
+{
+  "type": "measured",
+  "suite": "training",
+  "version": "0.1.0",
+  "source_sha256": "6770e624f36f7e7906a32a7ee6ae5c7451a3880468a88c4be3e503fc94e0ee21",
+  "device": "cuda",
+  "workload_sha256": "a2a231d95b03ef8f8ee0b17ccd69ca4c65ff6345b45f28c7a5b6cf14400e974c",
+  "parameters": 1066112,
+  "global_batch": 2,
+  "micro_batch": 2,
+  "precision": "fp16",
+  "seed": 42,
+  "world_size": 1,
+  "dp": 1,
+  "tp": 1,
+  "pp": 1,
+  "sequence": false,
+  "zero": 0,
+  "schedule": "1f1b",
+  "warmup": 4,
+  "repeats": 10,
+  "warmup_overflows": 0,
+  "overflows": 0,
+  "valid_tokens": 2560,
+  "wall_seconds": 1.5011909259992535,
+  "tokens_per_second": 1705.3127324866823,
+  "step_tokens_per_second": 1762.3443542811042,
+  "median_step_ms": 147.7497530004257,
+  "p95_step_ms": 167.16088900102477,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "step": 5,
+      "updates": 5,
+      "valid_tokens": 256,
+      "loss": 7.5177741050720215,
+      "step_seconds": 0.12652193999929295,
+      "skipped": false
+    },
+    {
+      "step": 6,
+      "updates": 6,
+      "valid_tokens": 256,
+      "loss": 7.610385894775391,
+      "step_seconds": 0.13661207699988154,
+      "skipped": false
+    },
+    {
+      "step": 7,
+      "updates": 7,
+      "valid_tokens": 256,
+      "loss": 7.446138858795166,
+      "step_seconds": 0.1405113099990558,
+      "skipped": false
+    },
+    {
+      "step": 8,
+      "updates": 8,
+      "valid_tokens": 256,
+      "loss": 7.6092119216918945,
+      "step_seconds": 0.1445232540008874,
+      "skipped": false
+    },
+    {
+      "step": 9,
+      "updates": 9,
+      "valid_tokens": 256,
+      "loss": 7.1474480628967285,
+      "step_seconds": 0.1074156419999781,
+      "skipped": false
+    },
+    {
+      "step": 10,
+      "updates": 10,
+      "valid_tokens": 256,
+      "loss": 7.569241523742676,
+      "step_seconds": 0.150976251999964,
+      "skipped": false
+    },
+    {
+      "step": 11,
+      "updates": 11,
+      "valid_tokens": 256,
+      "loss": 7.402264595031738,
+      "step_seconds": 0.16384221099906426,
+      "skipped": false
+    },
+    {
+      "step": 12,
+      "updates": 12,
+      "valid_tokens": 256,
+      "loss": 7.409465789794922,
+      "step_seconds": 0.16716088900102477,
+      "skipped": false
+    },
+    {
+      "step": 13,
+      "updates": 13,
+      "valid_tokens": 256,
+      "loss": 7.534749984741211,
+      "step_seconds": 0.1623863380009425,
+      "skipped": false
+    },
+    {
+      "step": 14,
+      "updates": 14,
+      "valid_tokens": 256,
+      "loss": 7.509714126586914,
+      "step_seconds": 0.15266063600029156,
+      "skipped": false
+    }
+  ],
+  "ranks": [
+    {
+      "rank": 0,
+      "dp": 0,
+      "tp": 0,
+      "pp": 0,
+      "wall_seconds": 1.5011909259992535,
+      "input_seconds": 0.020994045002225903,
+      "payload_bytes": 0,
+      "pp_peak_buffers": 1,
+      "pp_wait_fraction": 0.0,
+      "pp_stream_wait_fraction": null,
+      "estimated_peak": 28919808,
+      "peak_allocated": 44914176,
+      "peak_reserved": 67108864,
+      "memory_error_bytes": -15994368,
+      "memory_error_fraction": -0.35610957217605416
+    }
+  ]
+}

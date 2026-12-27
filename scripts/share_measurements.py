@@ -142,6 +142,7 @@ def summarize(path: Path) -> dict[str, Any]:
             "pp_wait_fraction",
             "pp_stream_wait_fraction",
             "estimated_peak",
+            "blas_workspace",
             "peak_allocated",
             "peak_reserved",
             "memory_error_bytes",

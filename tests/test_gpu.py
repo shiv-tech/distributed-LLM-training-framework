@@ -161,6 +161,61 @@ def test_fused_adamw():
         torch.testing.assert_close(actual, expected, rtol=2e-5, atol=2e-6)
 
 
+@pytest.mark.parametrize(
+    ("backend", "offload"),
+    [
+        pytest.param("triton", False, marks=TRITON),
+        ("torch", True),
+        pytest.param("triton", True, marks=TRITON),
+    ],
+)
+def test_training_matches_dense_cuda(backend, offload):
+    """Exercise the entire decoder and optimizer with uneven, accumulated CUDA batches."""
+    from titantrain.config import Config, ModelConfig, ParallelConfig, TrainConfig
+    from titantrain.data.loader import BatchSource
+    from titantrain.parallel.topology import Mesh
+    from titantrain.trainer import Trainer
+
+    def train(kernel, host):
+        cfg = Config(
+            model=ModelConfig(64, 17, 64, 2, 4, 1, 96, window=9),
+            parallel=ParallelConfig(zero=3 if host else 0, parameter_cpu=host, optimizer_cpu=host),
+            train=TrainConfig(
+                steps=3,
+                global_batch=3,
+                micro_batch=2,
+                device="cuda",
+                kernel=kernel,
+                offload_activations=host,
+            ),
+        )
+        mesh = Mesh(cfg.parallel, torch.device("cuda", torch.cuda.current_device()))
+        source = BatchSource(cfg, mesh)
+        runner = Trainer(cfg, mesh)
+        try:
+            history = [runner.step(source.next()) for _ in range(cfg.train.steps)]
+            assert [r["updates"] for r in history] == [1, 2, 3]
+            assert all(r["valid_tokens"] == 51 and r["peak_allocated"] > 0 for r in history)
+            slots = runner.optimizer.slots.values()
+            assert all(slot.weight.is_cuda != host for slot in slots)
+            assert all(slot.state["m"].is_cuda != host for slot in slots)
+            if host:
+                assert all(slot.weight.is_pinned() for slot in slots)
+            return (
+                torch.tensor([[r["loss"], r["grad_norm"]] for r in history]),
+                {slot.name: slot.weight.cpu() for slot in slots},
+                {slot.name: {k: v.cpu() for k, v in slot.state.items()} for slot in slots},
+            )
+        finally:
+            runner.close()
+
+    expected = train("torch", False)
+    actual = train(backend, offload)
+    torch.testing.assert_close(actual[0], expected[0], rtol=2e-5, atol=2e-6)
+    torch.testing.assert_close(actual[1], expected[1], rtol=2e-4, atol=5e-6)
+    torch.testing.assert_close(actual[2], expected[2], rtol=2e-4, atol=5e-7)
+
+
 @TRITON
 def test_invalid_inputs():
     x = torch.randn(2, 3, device="cuda")

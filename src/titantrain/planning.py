@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import os
+import re
 from dataclasses import asdict, dataclass, replace
 
 from .config import Config
@@ -21,6 +23,7 @@ class Estimate:
     workspace: int
     host_states: int
     logical_payload_per_step: int
+    blas_workspace: int = 0
 
     @property
     def total(self) -> int:
@@ -31,6 +34,7 @@ class Estimate:
             + self.activations
             + self.communication
             + self.workspace
+            + self.blas_workspace
         )
 
     def report(self, measured: int | None = None) -> dict:
@@ -42,6 +46,25 @@ class Estimate:
                 error_fraction=(self.total - measured) / measured if measured else None,
             )
         return out
+
+
+def blas_workspace(cfg: Config) -> int:
+    """Budget persistent CUDA GEMM scratch separately from live operator temporaries.
+
+    Plan for a forward and a backward handle/stream pair per process. Actual pool
+    size depends on hardware, backend and stream use. A measured override is the
+    total budget per process, in KiB, and never changes the allocator itself.
+    """
+    if cfg.train.device == "cpu":
+        return 0
+    if cfg.run.blas_workspace_kib >= 0:
+        return cfg.run.blas_workspace_kib * 1024
+    default = ":4096:8" if cfg.train.deterministic else ":4096:2:16:8"
+    spec = os.getenv("CUBLAS_WORKSPACE_CONFIG", default)
+    if not re.fullmatch(r"(?::[0-9]+:[0-9]+)+", spec):
+        spec = default
+    kib = sum(int(size) * int(count) for size, count in re.findall(r":([0-9]+):([0-9]+)", spec))
+    return 2 * kib * 1024
 
 
 def _counts(cfg: Config, rank: int) -> tuple[int, int, int]:
@@ -100,6 +123,7 @@ def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estima
     schedule = plan(p.pp, batches, p.schedule, p.chunks)
     width = 4 if t.precision == "fp32" else 2
     residual = mb * m.context * m.dim * 4 // (p.tp if p.sequence else 1)
+    library = blas_workspace(cfg)
     estimates = []
     for rank in range(p.pp):
         count, layers, unit = _counts(cfg, rank)
@@ -157,6 +181,7 @@ def estimate_stages(cfg: Config, micro_batch: int | None = None) -> tuple[Estima
                 workspace,
                 host,
                 dp_bytes + tp_bytes + pp_bytes,
+                library,
             )
         )
     return tuple(estimates)

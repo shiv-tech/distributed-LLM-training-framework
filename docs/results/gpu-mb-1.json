@@ -1,0 +1,149 @@
+{
+  "type": "measured",
+  "suite": "training",
+  "version": "0.1.0",
+  "source_sha256": "c90bdf91f9ba0e5e91496661fe84c041ca2d3bee7632250917d2db17a596b560",
+  "device": "cuda",
+  "workload_sha256": "1c19440a32092d592a9671d9b18a47918047ffe45e38c9e8876580251ba6f563",
+  "parameters": 1066112,
+  "global_batch": 1,
+  "micro_batch": 1,
+  "precision": "fp16",
+  "seed": 42,
+  "world_size": 1,
+  "dp": 1,
+  "tp": 1,
+  "pp": 1,
+  "sequence": false,
+  "zero": 0,
+  "schedule": "1f1b",
+  "warmup": 4,
+  "repeats": 10,
+  "warmup_overflows": 0,
+  "overflows": 0,
+  "valid_tokens": 1280,
+  "wall_seconds": 2.2341329619994212,
+  "tokens_per_second": 572.9291952500773,
+  "step_tokens_per_second": 625.9178639272344,
+  "median_step_ms": 192.29987249946134,
+  "p95_step_ms": 358.7461019997136,
+  "hardware": {
+    "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "torch": "2.12.1+cu130",
+    "cuda_runtime": "13.0",
+    "nccl": "(2, 29, 7)",
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce GTX 1650",
+        "vram": 4294639616,
+        "capability": [
+          7,
+          5
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "step": 5,
+      "updates": 5,
+      "valid_tokens": 128,
+      "loss": 7.656771659851074,
+      "step_seconds": 0.12289493699972809,
+      "skipped": false
+    },
+    {
+      "step": 6,
+      "updates": 6,
+      "valid_tokens": 128,
+      "loss": 7.613346576690674,
+      "step_seconds": 0.11766489599904162,
+      "skipped": false
+    },
+    {
+      "step": 7,
+      "updates": 7,
+      "valid_tokens": 128,
+      "loss": 7.655612945556641,
+      "step_seconds": 0.18799235500046052,
+      "skipped": false
+    },
+    {
+      "step": 8,
+      "updates": 8,
+      "valid_tokens": 128,
+      "loss": 7.4663872718811035,
+      "step_seconds": 0.3587461019997136,
+      "skipped": false
+    },
+    {
+      "step": 9,
+      "updates": 9,
+      "valid_tokens": 128,
+      "loss": 7.570250511169434,
+      "step_seconds": 0.24942234700029076,
+      "skipped": false
+    },
+    {
+      "step": 10,
+      "updates": 10,
+      "valid_tokens": 128,
+      "loss": 7.222689628601074,
+      "step_seconds": 0.27343188899976667,
+      "skipped": false
+    },
+    {
+      "step": 11,
+      "updates": 11,
+      "valid_tokens": 128,
+      "loss": 7.633852005004883,
+      "step_seconds": 0.19660738999846217,
+      "skipped": false
+    },
+    {
+      "step": 12,
+      "updates": 12,
+      "valid_tokens": 128,
+      "loss": 7.534200668334961,
+      "step_seconds": 0.11695119599971804,
+      "skipped": false
+    },
+    {
+      "step": 13,
+      "updates": 13,
+      "valid_tokens": 128,
+      "loss": 7.601199626922607,
+      "step_seconds": 0.07596969199948944,
+      "skipped": false
+    },
+    {
+      "step": 14,
+      "updates": 14,
+      "valid_tokens": 128,
+      "loss": 7.143096923828125,
+      "step_seconds": 0.34531595000044035,
+      "skipped": false
+    }
+  ],
+  "ranks": [
+    {
+      "rank": 0,
+      "dp": 0,
+      "tp": 0,
+      "pp": 0,
+      "wall_seconds": 2.2341329619994212,
+      "input_seconds": 0.10690042999704019,
+      "payload_bytes": 0,
+      "pp_peak_buffers": 1,
+      "pp_wait_fraction": 0.0,
+      "pp_stream_wait_fraction": null,
+      "estimated_peak": 40028160,
+      "blas_workspace": 17039360,
+      "peak_allocated": 38472192,
+      "peak_reserved": 44040192,
+      "memory_error_bytes": 1555968,
+      "memory_error_fraction": 0.040443965345151114
+    }
+  ]
+}
