@@ -1,0 +1,33 @@
+name: CUDA validation
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  cuda:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, cuda]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Verify preinstalled CUDA environment
+        run: |
+          nvidia-smi
+          nvcc --version
+          python -c 'import torch,triton; assert torch.cuda.is_available()'
+          pip install -e '.[dev,native]'
+      - name: Compile and test
+        run: |
+          cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF -DTITANTRAIN_CUDA=ON \
+            -DCMAKE_CUDA_ARCHITECTURES=native -Dpybind11_DIR="$(python -m pybind11 --cmakedir)" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          export PYTHONPATH="$PWD/build:${PYTHONPATH:-}"
+          python -c 'import _titantrain_cuda'
+          pytest -q tests/test_gpu.py
+          titantrain train -c configs/gpu.toml
+          bash scripts/benchmark.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measurements
+          path: runs/benchmarks/*.json

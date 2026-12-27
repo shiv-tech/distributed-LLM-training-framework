@@ -1,0 +1,97 @@
+{{- $name := printf "%s-train" .Release.Name | trunc 48 | trimSuffix "-" -}}
+{{- if or (lt (int .Values.nodes) 1) (lt (int .Values.workersPerNode) 1) -}}
+{{- fail "nodes and workersPerNode must be positive" -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" .Values.runName) -}}
+{{- fail "invalid runName" -}}
+{{- end -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    titantrain.io/job: {{ $name }}
+  ports:
+    - { name: rendezvous, port: 29400 }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+spec:
+  completionMode: Indexed
+  parallelism: {{ .Values.nodes }}
+  completions: {{ .Values.nodes }}
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        titantrain.io/job: {{ $name }}
+    spec:
+      restartPolicy: Never
+      subdomain: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 180
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: trainer
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          command: ["torchrun"]
+          args:
+            - "--nnodes={{ .Values.nodes }}"
+            - "--nproc-per-node={{ .Values.workersPerNode }}"
+            - "--rdzv-backend=c10d"
+            - "--rdzv-endpoint={{ $name }}-0.{{ $name }}:29400"
+            - "--rdzv-id={{ $name }}"
+            - "--max-restarts={{ .Values.maxRestarts }}"
+            - "--module"
+            - "titantrain"
+            - "train"
+            - "--config"
+            - {{ .Values.config | quote }}
+            - "--resume"
+            - "--set"
+            - "run.output=/runs/{{ .Values.runName }}"
+          env:
+            - { name: OMP_NUM_THREADS, value: "1" }
+            - { name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1" }
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: rendezvous, containerPort: 29400 }
+          resources:
+            requests:
+              cpu: {{ .Values.cpu | quote }}
+              memory: {{ .Values.memory | quote }}
+            limits:
+              memory: {{ .Values.memory | quote }}
+              {{- if .Values.gpus }}
+              nvidia.com/gpu: {{ .Values.workersPerNode }}
+              {{- end }}
+          volumeMounts:
+            - { name: runs, mountPath: /runs }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: runs
+          persistentVolumeClaim:
+            claimName: {{ required "checkpointClaim must be a ReadWriteMany volume" .Values.checkpointClaim }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.shm }}

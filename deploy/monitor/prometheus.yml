@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 2s
+scrape_configs:
+  - job_name: titantrain
+    static_configs:
+      - targets: ['trainer:9108']
+  - job_name: dcgm
+    dns_sd_configs:
+      - names: [dcgm]
+        type: A
+        port: 9400

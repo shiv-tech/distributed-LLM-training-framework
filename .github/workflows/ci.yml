@@ -1,0 +1,89 @@
+name: Verify TitanTrain
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.11", torch: "2.7.1" }
+          - { python: "3.12", torch: "2.9.1" }
+    env:
+      OMP_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      TITANTRAIN_TEST_8: 1
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install CPU tensor runtime and test adapters
+        run: |
+          pip install "torch==${{ matrix.torch }}" --index-url https://download.pytorch.org/whl/cpu
+          pip install -e '.[dev,server,storage]' 'moto[s3]' pyarrow tokenizers sentencepiece pyyaml
+      - name: Static checks
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+          mypy src/titantrain
+          python -m build
+      - name: CPU, storage and service contracts
+        run: pytest -q -m 'not distributed and not cuda'
+      - name: Multi-process equivalence and failures
+        run: pytest -q -m distributed
+      - name: Verify torchrun launch and consolidation
+        run: |
+          bash scripts/launch.sh configs/gloo.toml
+          titantrain export runs/gloo/checkpoints runs/gloo/weights.pt
+          titantrain generate runs/gloo/weights.pt "A" --tokens 3
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y libgtest-dev ninja-build
+      - run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          for file in scripts/*.sh deploy/slurm/*.sbatch; do bash -n "$file"; done
+          docker compose --profile postgres --profile dcgm --profile monitoring config --quiet
+          helm lint deploy/helm/titantrain
+          helm template verify deploy/helm/titantrain > /dev/null
+  console:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: |
+          pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -e '.[server]'
+      - working-directory: web
+        run: |
+          npm ci
+          npm run check
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test

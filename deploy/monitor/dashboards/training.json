@@ -1,0 +1,268 @@
+{
+  "uid": "titantrain-main",
+  "title": "TitanTrain • Training health",
+  "schemaVersion": 40,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Loss",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "titantrain_loss",
+          "refId": "A",
+          "legendFormat": "loss"
+        },
+        {
+          "expr": "titantrain_validation_loss",
+          "refId": "B",
+          "legendFormat": "validation_loss"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Tokens per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "titantrain_tokens_per_second",
+          "refId": "A",
+          "legendFormat": "tokens_per_second"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Memory",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "titantrain_peak_allocated",
+          "refId": "A",
+          "legendFormat": "peak_allocated"
+        },
+        {
+          "expr": "titantrain_peak_reserved",
+          "refId": "B",
+          "legendFormat": "peak_reserved"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Step duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "titantrain_step_seconds",
+          "refId": "A",
+          "legendFormat": "step_seconds"
+        },
+        {
+          "expr": "titantrain_data_seconds",
+          "refId": "B",
+          "legendFormat": "data_seconds"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Optimizer",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "titantrain_grad_norm",
+          "refId": "A",
+          "legendFormat": "grad_norm"
+        },
+        {
+          "expr": "titantrain_loss_scale",
+          "refId": "B",
+          "legendFormat": "loss_scale"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "GPU utilization",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "DCGM_FI_DEV_GPU_UTIL",
+          "refId": "A",
+          "legendFormat": "DCGM_FI_DEV_GPU_UTIL"
+        },
+        {
+          "expr": "titantrain_gpu_util_pct",
+          "refId": "B",
+          "legendFormat": "gpu_util_pct"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Communication payload",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "titantrain_payload_bytes",
+          "refId": "A",
+          "legendFormat": "payload_bytes"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Device power",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "titan-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "DCGM_FI_DEV_POWER_USAGE",
+          "refId": "A",
+          "legendFormat": "DCGM_FI_DEV_POWER_USAGE"
+        },
+        {
+          "expr": "titantrain_power_w",
+          "refId": "B",
+          "legendFormat": "power_w"
+        }
+      ]
+    }
+  ]
+}

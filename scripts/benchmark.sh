@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="${1:-runs/benchmarks}"
+mkdir -p "$root"
+python -m titantrain doctor > "$root/hardware.json"
+python -m titantrain bench kernels --out "$root/reference.json"
+python -m titantrain bench precision -c configs/debug.toml --repeats 6 --out "$root/precision.json"
+if python -c 'import torch; raise SystemExit(not torch.cuda.is_available())'; then
+  python -m titantrain bench kernels --backend triton --out "$root/triton.json"
+  python -m titantrain bench kernels --backend triton --backward --out "$root/triton-backward.json"
+  if python -c 'import _titantrain_cuda' 2>/dev/null; then
+    python -m titantrain bench kernels --backend native --out "$root/native.json"
+  fi
+fi
+if [[ -n "${NPROC_PER_NODE:-}" ]]; then
+  torchrun --standalone --nproc-per-node="$NPROC_PER_NODE" --module titantrain bench comm --out "$root/comm.json"
+fi

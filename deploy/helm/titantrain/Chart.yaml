@@ -1,0 +1,6 @@
+apiVersion: v2
+name: titantrain
+description: Indexed torchrun training job with stable peer DNS and a shared checkpoint volume
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

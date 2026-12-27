@@ -1,0 +1,84 @@
+---
+# Source: titantrain/templates/job.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: titantrain-train
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    titantrain.io/job: titantrain-train
+  ports:
+    - { name: rendezvous, port: 29400 }
+---
+# Source: titantrain/templates/job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: titantrain-train
+spec:
+  completionMode: Indexed
+  parallelism: 2
+  completions: 2
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        titantrain.io/job: titantrain-train
+    spec:
+      restartPolicy: Never
+      subdomain: titantrain-train
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 180
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: trainer
+          image: "titantrain:0.1.0"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          command: ["torchrun"]
+          args:
+            - "--nnodes=2"
+            - "--nproc-per-node=4"
+            - "--rdzv-backend=c10d"
+            - "--rdzv-endpoint=titantrain-train-0.titantrain-train:29400"
+            - "--rdzv-id=titantrain-train"
+            - "--max-restarts=2"
+            - "--module"
+            - "titantrain"
+            - "train"
+            - "--config"
+            - "configs/hybrid.toml"
+            - "--resume"
+            - "--set"
+            - "run.output=/runs/hybrid"
+          env:
+            - { name: OMP_NUM_THREADS, value: "1" }
+            - { name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1" }
+          ports:
+            - { name: rendezvous, containerPort: 29400 }
+          resources:
+            requests:
+              cpu: "8"
+              memory: "32Gi"
+            limits:
+              memory: "32Gi"
+              nvidia.com/gpu: 4
+          volumeMounts:
+            - { name: runs, mountPath: /runs }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: runs
+          persistentVolumeClaim:
+            claimName: titantrain-checkpoints
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Gi
