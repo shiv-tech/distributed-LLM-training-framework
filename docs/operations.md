@@ -144,6 +144,8 @@ Supply tokens through a secret manager or the process environment. The browser h
 | `POST /api/jobs` | Body `{"profile":"debug"}`. To resume a failed or interrupted managed job add `"resume":"previous-name"` |
 | `POST /api/jobs/{name}/stop` | Request a cooperative stop at a step boundary |
 
+HTTP 202 acknowledges a stop request. Check the run status for the outcome. A request sent after the final step's stop vote can race with normal completion. Once the worker publishes `completed` or `interrupted`, the API returns HTTP 409 even if the launcher is still cleaning up. A duplicate request during `stopping` also returns HTTP 409. Resuming an interrupted run clears the previous stop request before launching the worker.
+
 The launcher builds a fixed argument list without a shell. It writes `launcher.log` inside the run and tracks the subprocess locally. A profile can use several local workers. Use Slurm or Kubernetes to manage multi-host capacity. The API accepts no caller-supplied commands or paths.
 
 ## Containers and schedulers

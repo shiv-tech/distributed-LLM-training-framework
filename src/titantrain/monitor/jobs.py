@@ -240,5 +240,9 @@ class JobManager:
             if not row or row[1] != "running":
                 raise ValueError("run is not active")
             directory = safe_path(self.root, name)
+            # Rank zero publishes the outcome before the launcher exits. The
+            # registry may still say "running" while _watch waits for cleanup.
+            if read_json(directory / "status.json").get("state") in {"completed", "interrupted"}:
+                raise ValueError("run is not active")
             (directory / ".stop").touch(exist_ok=True)
             self.registry.set(name, "stopping")

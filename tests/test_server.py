@@ -3,7 +3,9 @@
 import json
 import os
 import secrets
+import subprocess
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -133,6 +135,25 @@ def test_postgres_registry(tmp_path):
             admin.execute(sql.SQL("DROP SCHEMA {}").format(schema))
 
 
+@pytest.mark.parametrize("state", ["completed", "interrupted"])
+def test_stop_after_worker_published_final_status(tmp_path, monkeypatch, state):
+    # The worker writes the terminal status before the launcher thread reaps it.
+    monkeypatch.setenv("TITANTRAIN_ADMIN_TOKEN", "testkey")
+    monkeypatch.setenv("TITANTRAIN_PROFILES", str(tmp_path))
+    app = create_app(tmp_path)
+    registry = app.state.jobs.registry
+    registry.create("debug", "debug")
+    registry.set("debug", "running")
+    directory = tmp_path / "debug"
+    atomic_json(directory / "status.json", {"state": state})
+    response = TestClient(app).post(
+        "/api/jobs/debug/stop", headers={"Authorization": "Bearer testkey"}
+    )
+    assert response.status_code == 409
+    assert not (directory / ".stop").exists()
+    assert registry.get("debug") == ("debug", "running", None)
+
+
 @pytest.mark.integration
 def test_controlled_launch(tmp_path, monkeypatch):
     profiles = tmp_path / "profiles"
@@ -167,23 +188,46 @@ checkpoint_every = 1
         ).status_code
         == 422
     )
-    request = client.post("/api/jobs", headers=auth, json={"profile": "debug"})
-    assert request.status_code == 202
-    name = request.json()["name"]
-    stop = client.post(f"/api/jobs/{name}/stop", headers=auth)
-    assert stop.status_code == 202
+    # The two-step job can finish before the second HTTP request. Hold the
+    # real worker at startup until the controller has persisted the request.
+    popen = subprocess.Popen
+    with ExitStack() as gate:
+
+        def paused_worker(command, **kwargs):
+            assert command[1:3] == ["-m", "titantrain"]
+            start = (
+                "import runpy, sys; sys.stdin.buffer.read(1); "
+                "runpy.run_module('titantrain', run_name='__main__', alter_sys=True)"
+            )
+            kwargs["stdin"] = subprocess.PIPE
+            worker = popen([command[0], "-c", start, *command[3:]], **kwargs)
+            gate.enter_context(worker.stdin)
+            return worker
+
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", paused_worker)
+            request = client.post("/api/jobs", headers=auth, json={"profile": "debug"})
+        assert request.status_code == 202
+        name = request.json()["name"]
+        stop = client.post(f"/api/jobs/{name}/stop", headers=auth)
+        assert stop.status_code == 202
+        assert (tmp_path / "runs" / name / ".stop").is_file()
+        assert client.post(f"/api/jobs/{name}/stop", headers=auth).status_code == 409
 
     def wait():
         end = time.monotonic() + 150
         while time.monotonic() < end and name in app.state.jobs.active:
             time.sleep(0.1)
+        assert name not in app.state.jobs.active, "worker did not exit before the deadline"
         result = client.get(f"/api/runs/{name}").json()
         assert result["status"] != "failed", (tmp_path / "runs" / name / "launcher.log").read_text()
         return result
 
     status = wait()
     assert status["status"] == "interrupted" and len(status["checkpoints"]) == 1
+    assert status["last"]["step"] == 1
     resumed = client.post("/api/jobs", headers=auth, json={"profile": "debug", "resume": name})
     assert resumed.status_code == 202
     status = wait()
     assert status["status"] == "completed" and status["last"]["step"] == 2
+    assert not (tmp_path / "runs" / name / ".stop").exists()
